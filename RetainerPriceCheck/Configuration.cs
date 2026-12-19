@@ -37,6 +37,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Largest stack to put in one listing.</summary>
     public int MaxListingQuantity = 99;
 
+    /// <summary>When updating prices, also raise ones that are too low.</summary>
+    public bool RaisePrices;
+
     /// <summary>Retainers to empty when condensing.</summary>
     public HashSet<ulong> Emptying = [];
 

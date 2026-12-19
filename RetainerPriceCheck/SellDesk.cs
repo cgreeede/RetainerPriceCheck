@@ -98,7 +98,9 @@ public sealed unsafe class SellDesk(InventoryType[] source) : ISellDesk
         dialog->AskingPrice->SetValue((int)price);
     }
 
-    public void Confirm()
+    public void Confirm() => ConfirmDialog();
+
+    public static void ConfirmDialog()
     {
         var dialog = Dialog();
         if (dialog == null || dialog->Confirm == null || !dialog->Confirm->IsEnabled)
@@ -133,12 +135,12 @@ public sealed unsafe class SellDesk(InventoryType[] source) : ISellDesk
         return count;
     }
 
-    private static InventoryContainer* Market()
+    public static InventoryContainer* Market()
     {
         var market = InventoryManager.Instance()->GetInventoryContainer(InventoryType.RetainerMarket);
         return market != null && market->IsLoaded ? market : null;
     }
 
-    private static AddonRetainerSell* Dialog()
+    public static AddonRetainerSell* Dialog()
         => InventoryScanner.IsOpen("RetainerSell") ? (AddonRetainerSell*)Plugin.GameGui.GetAddonByName("RetainerSell").Address : null;
 }

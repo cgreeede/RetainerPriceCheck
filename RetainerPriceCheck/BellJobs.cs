@@ -121,3 +121,25 @@ public sealed class ListJob(Lister lister, bool fromBags) : IBellJob
         return text;
     }
 }
+
+public sealed class RepriceJob(Repricer repricer) : IBellJob
+{
+    public uint MenuText => 2380; // Sell items in your inventory on the market.
+    public string[] Windows => ["RetainerSellList", "RetainerSell"];
+    public string Verb => "Updating prices on";
+    public int Progress => repricer.Changed + repricer.Refused;
+    public bool EndEarly => false;
+    public string? Fault => repricer.Fault;
+
+    public void NextRetainer() => repricer.NextRetainer();
+
+    public bool Tick(DateTime now) => repricer.Tick(now);
+
+    public string Report(string? problem, int visited)
+    {
+        var text = $"Updated {repricer.Changed} prices. {problem}".TrimEnd();
+        if (repricer.Refused > 0)
+            text += $" {repricer.Refused} couldn't be changed.";
+        return text;
+    }
+}

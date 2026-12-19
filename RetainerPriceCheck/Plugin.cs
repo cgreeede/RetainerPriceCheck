@@ -146,6 +146,15 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity), fromBags), visit);
     }
 
+    /// <summary>Changes approved listings to exactly the approved prices.</summary>
+    public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice), long> targets)
+    {
+        condenser = null;
+        var holders = Listed.Where(r => targets.ContainsKey((r.ItemId, r.Hq, r.MyPrice))).Select(r => r.Location).ToHashSet();
+        var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => holders.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+        Bell.Start(new RepriceJob(new Repricer(new RepriceDesk(), targets)), visit);
+    }
+
     /// <summary>Priced items on retainers. Crystals don't use bag slots and need a quantity, so they stay put.</summary>
     public IEnumerable<Row> Withdrawable => ToSell.Where(r => r.Location != BagsName && r.ItemId >= 20);
 

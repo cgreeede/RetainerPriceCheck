@@ -91,6 +91,19 @@ public static class Pricing
             && market.LastUpload is { } upload && now - upload <= TimeSpan.FromDays(2);
 
     /// <summary>
+    /// The price to move a listing to, or null to leave it. Raising needs a gap of more than 5%, so
+    /// small differences don't cause constant changes.
+    /// </summary>
+    public static long? NewPrice(long myPrice, Suggestion s, bool allowRaise)
+    {
+        if (s.Advice != Advice.Sell || myPrice <= 0 || s.Price <= 0)
+            return null;
+        if (s.Price < myPrice)
+            return s.Price;
+        return allowRaise && myPrice < s.Price * 0.95 ? s.Price : null;
+    }
+
+    /// <summary>
     /// True if someone is cheaper than your listing and lowering it makes sense. Stays false when
     /// the cheaper stock isn't worth chasing.
     /// </summary>

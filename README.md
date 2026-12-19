@@ -2,8 +2,8 @@
 
 A Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
 Universalis for your home world, and suggests a price. At a
-summoning bell it can also take items out of your retainers, and list items you pick on the market board. It never
-sells to NPCs, discards anything, or changes the price of something already listed.
+summoning bell it can also take items out of your retainers, and list items you pick on the market board. It can
+also update the prices of items you already have listed. It never sells to NPCs or discards anything.
 
 ## Install
 
@@ -45,6 +45,16 @@ listed on the market and crystals are left alone.
 
 It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. It reads the price back
 before confirming and checks the listing afterwards, and stops at the first mismatch.
+
+## Update prices of listed items
+
+1. Scan your retainers so the plugin knows your current listings.
+2. The **Update prices** tab shows each price that should change, old and new. Untick any you want to leave.
+   Cuts of more than half start unticked. Raising prices is off unless you turn it on.
+3. With the retainer list open at a bell, press **Update ticked prices** and confirm.
+
+It checks that the right listing opened, reads the new price back before confirming, and checks the result. It stops
+at the first mismatch. Items marked "Hold for now" or "Sell to NPC" are left alone.
 
 ## Empty retainers you might stop paying for
 
