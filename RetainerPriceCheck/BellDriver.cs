@@ -131,7 +131,8 @@ public sealed unsafe class BellDriver
             }
 
             var screen = new BellScreen(InventoryScanner.IsOpen("RetainerList"), InventoryScanner.IsOpen("Talk"),
-                entry >= 0, quit >= 0, windowOpen, taskDone);
+                entry >= 0, quit >= 0, windowOpen, taskDone,
+                active.LeavesBuyback && SalePrompt.IsBuybackReminder);
 
             var step = current.Next(screen, now);
             if (step != WalkStep.None)
@@ -158,6 +159,9 @@ public sealed unsafe class BellDriver
                     break;
                 case WalkStep.ChooseQuit:
                     ChooseMenuEntry(quit);
+                    break;
+                case WalkStep.GiveUpBuyback:
+                    SalePrompt.Answer(true);
                     break;
                 case WalkStep.Finished:
                     Stop(null);

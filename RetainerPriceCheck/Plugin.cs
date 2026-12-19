@@ -7,6 +7,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
 
 namespace RetainerPriceCheck;
@@ -146,6 +147,28 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity), fromBags), visit);
     }
 
+    /// <summary>Has retainers sell approved items to an NPC.</summary>
+    public void SellToNpc(IReadOnlyDictionary<(uint ItemId, bool Hq), long> approved)
+    {
+        condenser = null;
+        var snapshots = Scanner.Snapshots(PlayerState.ContentId);
+        var holders = ToSell.Where(r => approved.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
+        var visit = snapshots.Where(s => Config.NpcFromRetainers && holders.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+
+        // Any retainer can sell what's in your bags, so the first one visited does it.
+        var onlyBags = visit.Count == 0;
+        if (onlyBags)
+            visit = snapshots.Keys.ToHashSet();
+
+        InventoryType[] source = [.. Config.NpcFromBags ? InventoryScanner.Bags : [], .. Config.NpcFromRetainers ? InventoryScanner.RetainerPages : []];
+        var desk = new NpcDesk(source, approved);
+        Bell.Start(new NpcJob(new StackMover(desk), desk, onlyBags), visit);
+    }
+
+    /// <summary>NPC price per unit, or 0 if it can't be sold to one.</summary>
+    public static long NpcPrice(uint itemId, bool hq)
+        => DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var item) ? VendorPrice(item, hq) : 0;
+
     /// <summary>Changes approved listings to exactly the approved prices.</summary>
     public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice), long> targets)
     {
@@ -164,7 +187,7 @@ public sealed class Plugin : IDalamudPlugin
             : null;
 
     // NPCs pay 10% more for HQ, rounded up.
-    private static long VendorPrice(Item item, bool hq)
+    public static long VendorPrice(Item item, bool hq)
         => hq ? (long)Math.Ceiling(item.PriceLow * 1.1) : item.PriceLow;
 
     private void OnUpdate(IFramework framework)

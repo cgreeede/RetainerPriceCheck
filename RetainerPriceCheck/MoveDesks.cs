@@ -65,6 +65,38 @@ public sealed class StoreDesk(IReadOnlySet<(uint, int)> alreadyUsed) : IMoveDesk
     public bool Move(Stack stack) => Slots.Send(stack, 1);
 }
 
+/// <summary>
+/// Has the open retainer sell approved items to an NPC, using the same action as "Have Retainer Sell
+/// Items". If the game asks to confirm a sale, the answer is no and the item is skipped.
+/// </summary>
+/// <param name="approved">NPC price per unit, by item and quality.</param>
+public sealed unsafe class NpcDesk(InventoryType[] source, IReadOnlyDictionary<(uint ItemId, bool Hq), long> approved) : IMoveDesk
+{
+    public long Gil { get; private set; }
+    public bool HasRoom => true;
+
+    public Stack? Next(IReadOnlySet<Stack> except)
+    {
+        var sheet = Plugin.DataManager.GetExcelSheet<Item>();
+        foreach (var stack in Slots.Read(source))
+        {
+            if (!except.Contains(stack) && approved.ContainsKey((stack.ItemId, stack.Hq))
+                && sheet.TryGetRow(stack.ItemId, out var item) && InventoryScanner.IsMarketable(Slots.Get(stack), item))
+                return stack;
+        }
+
+        return null;
+    }
+
+    public Stack? Look(Stack stack) => Slots.Look(stack.Container, stack.Slot);
+
+    public bool Move(Stack stack) => !SalePrompt.IsOpen && Slots.Send(stack, 5);
+
+    public void Done(Stack stack) => Gil += approved[(stack.ItemId, stack.Hq)] * stack.Quantity;
+
+    public void GaveUp(Stack stack) => SalePrompt.Answer(false);
+}
+
 /// <summary>Reads item slots and sends retainer item actions. Framework thread only.</summary>
 public static unsafe class Slots
 {
@@ -123,7 +155,7 @@ public static unsafe class Slots
     public static InventoryItem* Get(Stack stack)
         => InventoryManager.Instance()->GetInventorySlot((InventoryType)stack.Container, stack.Slot);
 
-    /// <param name="action">0 retrieves from the retainer, 1 entrusts to them.</param>
+    /// <param name="action">0 retrieves from the retainer, 1 entrusts to them, 5 has them sell it to an NPC.</param>
     public static bool Send(Stack stack, ulong action)
     {
         var agent = AgentRetainer.Instance();

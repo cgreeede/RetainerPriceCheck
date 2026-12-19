@@ -24,6 +24,10 @@ public sealed class MainWindow : Window
     private Dictionary<(uint ItemId, bool Hq), long> toConfirm = [];
     private string confirmText = "";
 
+    // NPC sales start ticked unless the market looks much better. This holds the ones you flipped.
+    private readonly HashSet<(uint ItemId, bool Hq)> npcFlipped = [];
+    private Dictionary<(uint ItemId, bool Hq), long> npcToConfirm = [];
+
     // Price changes start ticked unless they cut a price by more than half. This holds the ones you flipped.
     private readonly HashSet<(uint ItemId, bool Hq, long OldPrice)> flipped = [];
     private Dictionary<(uint ItemId, bool Hq, long OldPrice), long> changesToConfirm = [];
@@ -79,6 +83,12 @@ public sealed class MainWindow : Window
         {
             if (tab.Success)
                 DrawWithdraw();
+        }
+
+        using (var tab = ImRaii.TabItem("Sell to NPC"))
+        {
+            if (tab.Success)
+                DrawNpc();
         }
 
         using (var tab = ImRaii.TabItem("List for sale"))
@@ -540,6 +550,140 @@ public sealed class MainWindow : Window
             config.ListFromBags = bags;
             config.Save();
             ticked.Clear();
+        }
+    }
+
+    private void DrawNpc()
+    {
+        var config = plugin.Config;
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.TextWrapped("Has your retainers sell items to an NPC. Tick which advice to include, then untick anything you want to keep. "
+            + "Items the market would pay much more for start unticked. Sales can't be undone once the retainer leaves.");
+
+        using (ImRaii.Disabled(plugin.Working))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.Text("Advice:");
+            Group(AdviceGroup.SellToNpc, "Sell to NPC");
+            Group(AdviceGroup.SellFewSales, "Sell (few sales)");
+            Group(AdviceGroup.Sell, "Sell");
+            Group(AdviceGroup.Hold, "Hold for now");
+            Group(AdviceGroup.NoData, "No data");
+
+            ImGui.AlignTextToFramePadding();
+            ImGui.Text("From:");
+            ImGui.SameLine();
+            if (ImGui.Checkbox("My retainers", ref config.NpcFromRetainers))
+                config.Save();
+            ImGui.SameLine();
+            if (ImGui.Checkbox("My bags", ref config.NpcFromBags))
+                config.Save();
+        }
+
+        var offers = plugin.ToSell
+            .Where(r => r.ItemId >= 20 && (r.Location == Plugin.BagsName ? config.NpcFromBags : config.NpcFromRetainers))
+            .Where(r => (AdviceGroups.Of(r.Suggestion) & config.NpcGroups) != 0)
+            .GroupBy(r => (r.ItemId, r.Hq))
+            .Select(g => (g.Key, First: g.First(), Quantity: g.Sum(r => r.Quantity), Each: Plugin.NpcPrice(g.Key.ItemId, g.Key.Hq),
+                Where: string.Join(", ", g.Select(r => r.Location).Distinct())))
+            .Where(o => o.Each > 0)
+            .Select(o => (o.Key, o.First, o.Quantity, o.Each, o.Where, Npc: o.Each * o.Quantity,
+                Market: Pricing.AfterTax(o.First.Suggestion!.Price * o.Quantity)))
+            .OrderByDescending(o => o.Market - o.Npc)
+            .ToList();
+
+        var chosen = offers.Where(o => AdviceGroups.LooksTooGood(o.Npc, o.Market) == npcFlipped.Contains(o.Key)).ToList();
+        ImGui.Text($"{chosen.Count} of {offers.Count} ticked. An NPC pays {chosen.Sum(o => o.Npc):N0} gil, the market about {chosen.Sum(o => o.Market):N0} after tax.");
+
+        var problem = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Count == 0 ? "Scan your retainers first."
+            : plugin.Working ? "Already working through your retainers."
+            : plugin.Market.Busy ? "Waiting for prices."
+            : offers.Count == 0 ? "Nothing matches."
+            : chosen.Count == 0 ? "Tick at least one item."
+            : !plugin.CanStart ? "Open the retainer list at a summoning bell."
+            : null;
+
+        using (ImRaii.Disabled(problem is not null))
+        {
+            if (ImGui.Button("Sell ticked items to NPC..."))
+            {
+                npcToConfirm = chosen.ToDictionary(o => o.Key, o => o.Each);
+                confirmText = $"Sell {chosen.Count} kinds of items ({chosen.Sum(o => o.Quantity):N0} in total) to an NPC for {chosen.Sum(o => o.Npc):N0} gil?";
+                ImGui.OpenPopup("confirmnpc");
+            }
+        }
+
+        if (problem is not null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(problem);
+        }
+
+        using (var popup = ImRaii.Popup("confirmnpc"))
+        {
+            if (popup.Success)
+            {
+                ImGui.Text(confirmText);
+                ImGui.TextColored(ImGuiColors.DalamudYellow, "You can't get these back once the retainer leaves.");
+                if (ImGui.Button("Sell them"))
+                {
+                    plugin.SellToNpc(npcToConfirm);
+                    npcFlipped.Clear();
+                    ImGui.CloseCurrentPopup();
+                }
+
+                ImGui.SameLine();
+                if (ImGui.Button("Cancel"))
+                    ImGui.CloseCurrentPopup();
+            }
+        }
+
+        using var table = ImRaii.Table("npc", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
+        if (!table.Success)
+            return;
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3);
+        ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 1.5f);
+        ImGui.TableSetupColumn("Advice", ImGuiTableColumnFlags.WidthFixed, 115 * scale);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 50 * scale);
+        ImGui.TableSetupColumn("NPC total", ImGuiTableColumnFlags.WidthFixed, 85 * scale);
+        ImGui.TableSetupColumn("Market total", ImGuiTableColumnFlags.WidthFixed, 95 * scale);
+        ImGui.TableHeadersRow();
+
+        foreach (var offer in offers)
+        {
+            var tooGood = AdviceGroups.LooksTooGood(offer.Npc, offer.Market);
+            var on = tooGood == npcFlipped.Contains(offer.Key);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            if (ImGui.Checkbox($"{offer.First.Name}{(offer.Key.Hq ? " (HQ)" : "")}###{offer.Key}", ref on) && !npcFlipped.Remove(offer.Key))
+                npcFlipped.Add(offer.Key);
+            if (ImGui.IsItemHovered())
+                DrawTooltip(offer.First, offer.First.Suggestion!, offer.First.Market!);
+
+            Cell(offer.Where);
+            ImGui.TableNextColumn();
+            var (text, color) = Describe(offer.First, false);
+            ImGui.TextColored(color, text);
+            Cell(offer.Quantity.ToString("N0"));
+            Cell(Gil(offer.Npc));
+            ImGui.TableNextColumn();
+            if (tooGood)
+                ImGui.TextColored(ImGuiColors.DalamudRed, Gil(offer.Market));
+            else
+                ImGui.Text(Gil(offer.Market));
+        }
+
+        void Group(AdviceGroup group, string label)
+        {
+            var on = config.NpcGroups.HasFlag(group);
+            ImGui.SameLine();
+            if (ImGui.Checkbox($"{label}###{group}", ref on))
+            {
+                config.NpcGroups ^= group;
+                config.Save();
+            }
         }
     }
 

@@ -67,6 +67,36 @@ public enum Category
     NotMarketable = 16,
 }
 
+/// <summary>The advice shown in the item list, as groups that can be ticked for selling to an NPC.</summary>
+[Flags]
+public enum AdviceGroup
+{
+    None = 0,
+    SellToNpc = 1,
+    SellFewSales = 2,
+    Sell = 4,
+    Hold = 8,
+    NoData = 16,
+}
+
+public static class AdviceGroups
+{
+    /// <summary>Returns None while prices haven't been checked, so unchecked items are never included.</summary>
+    public static AdviceGroup Of(Suggestion? s) => s switch
+    {
+        null => AdviceGroup.None,
+        { Advice: Advice.Vendor } => AdviceGroup.SellToNpc,
+        { Advice: Advice.Wait } => AdviceGroup.Hold,
+        { Advice: Advice.Sell, Confidence: >= Confidence.Medium } => AdviceGroup.Sell,
+        { Advice: Advice.Sell } => AdviceGroup.SellFewSales,
+        _ => AdviceGroup.NoData,
+    };
+
+    /// <summary>True if the market would likely pay much more, so the item deserves a look first.</summary>
+    public static bool LooksTooGood(long npcTotal, long marketTotal)
+        => marketTotal - npcTotal >= 10_000 && marketTotal > npcTotal * 2;
+}
+
 public static class Categories
 {
     public static Category Of(Suggestion? suggestion) => suggestion?.Advice switch

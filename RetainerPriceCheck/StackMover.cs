@@ -19,6 +19,12 @@ public interface IMoveDesk
 
     /// <summary>Asks the game to move the stack. Returns false if it can't be asked yet.</summary>
     bool Move(Stack stack);
+
+    /// <summary>The stack left its slot.</summary>
+    void Done(Stack stack) { }
+
+    /// <summary>The stack didn't move in time and will be skipped.</summary>
+    void GaveUp(Stack stack) { }
 }
 
 /// <summary>Moves stacks one at a time, waiting for each to leave before starting the next.</summary>
@@ -66,6 +72,7 @@ public sealed class StackMover(IMoveDesk desk)
             if (desk.Look(moving) != moving)
             {
                 Moved++;
+                desk.Done(moving);
                 refusedInARow = 0;
                 pending = null;
                 waitUntil = now + Between;
@@ -75,6 +82,7 @@ public sealed class StackMover(IMoveDesk desk)
                 // Usually a unique item that is already at the destination.
                 refused.Add(moving);
                 Refused++;
+                desk.GaveUp(moving);
                 refusedInARow++;
                 pending = null;
             }

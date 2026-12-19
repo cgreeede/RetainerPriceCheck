@@ -22,6 +22,9 @@ public interface IBellJob
     /// <summary>A reason to stop right now with the windows left as they are.</summary>
     string? Fault { get; }
 
+    /// <summary>This job sells to NPCs, so leaving a retainer brings up the buyback reminder.</summary>
+    bool LeavesBuyback => false;
+
     void NextRetainer();
 
     /// <summary>Called every frame while the window is open. Returns true when done with this retainer.</summary>
@@ -140,6 +143,33 @@ public sealed class RepriceJob(Repricer repricer) : IBellJob
         var text = $"Updated {repricer.Changed} prices. {problem}".TrimEnd();
         if (repricer.Refused > 0)
             text += $" {repricer.Refused} couldn't be changed.";
+        return text;
+    }
+}
+
+public sealed class NpcJob(StackMover mover, NpcDesk desk, bool onlyBags) : IBellJob
+{
+    public uint MenuText => 2378; // Entrust or withdraw items.
+    public string[] Windows => ["InventoryRetainer", "InventoryRetainerLarge"];
+    public string Verb => "Selling to an NPC through";
+    public int Progress => mover.Moved + mover.Refused;
+    public bool EndEarly => mover.Broken || (onlyBags && mover.NothingLeft);
+    public string? Fault => null;
+    public bool LeavesBuyback => true;
+
+    public void NextRetainer() => mover.NextRetainer();
+
+    public bool Tick(DateTime now) => mover.Tick(now);
+
+    public string Report(string? problem, int visited)
+    {
+        var text = $"Sold {mover.Moved} stacks to an NPC for about {desk.Gil:N0} gil.";
+        if (problem is not null)
+            text += $" {problem}";
+        else if (mover.Broken)
+            text += " Stopped because several in a row wouldn't sell.";
+        if (mover.Refused > 0)
+            text += $" Skipped {mover.Refused} the game wouldn't sell without a confirmation.";
         return text;
     }
 }

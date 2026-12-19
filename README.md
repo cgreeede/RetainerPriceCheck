@@ -3,7 +3,7 @@
 A Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
 Universalis for your home world, and suggests a price. At a
 summoning bell it can also take items out of your retainers, and list items you pick on the market board. It can
-also update the prices of items you already have listed. It never sells to NPCs or discards anything.
+also update the prices of items you already have listed, and sell items you pick to an NPC. It never discards anything.
 
 ## Install
 
@@ -45,6 +45,17 @@ listed on the market and crystals are left alone.
 
 It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. It reads the price back
 before confirming and checks the listing afterwards, and stops at the first mismatch.
+
+## Sell items to an NPC
+
+1. Scan your retainers first.
+2. In the **Sell to NPC** tab, tick which advice to include, such as **Sell to NPC** and **Sell (few sales)**, and
+   whether to sell from your retainers, your bags, or both.
+3. Check the list and untick anything you want to keep. Items the market would pay much more for start unticked.
+4. With the retainer list open at a bell, press **Sell ticked items to NPC** and confirm.
+
+Once a retainer leaves, what they sold can't be bought back. If the game asks to confirm a particular sale, that item
+is skipped.
 
 ## Update prices of listed items
 

@@ -5,11 +5,12 @@ namespace RetainerPriceCheck;
 
 // No Dalamud references in this file, so it can be tested outside the game.
 
-public enum WalkStep { None, OpenRetainer, AdvanceTalk, ChooseTask, CloseTask, ChooseQuit, Finished, TimedOut }
+public enum WalkStep { None, OpenRetainer, AdvanceTalk, ChooseTask, CloseTask, ChooseQuit, GiveUpBuyback, Finished, TimedOut }
 
 /// <summary>What is on screen right now.</summary>
 public readonly record struct BellScreen(
-    bool RetainerList, bool Talk, bool MenuHasTask, bool MenuHasQuit, bool TaskWindow, bool TaskDone);
+    bool RetainerList, bool Talk, bool MenuHasTask, bool MenuHasQuit, bool TaskWindow, bool TaskDone,
+    bool BuybackPrompt = false);
 
 /// <summary>
 /// Decides the next step when visiting each retainer: open them, open the window the task needs, wait for
@@ -78,7 +79,7 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
 
     private WalkStep Decide(BellScreen screen)
     {
-        if (phase == Phase.Leave && screen is { RetainerList: true, TaskWindow: false, Talk: false, MenuHasQuit: false })
+        if (phase == Phase.Leave && screen is { RetainerList: true, TaskWindow: false, Talk: false, MenuHasQuit: false, BuybackPrompt: false })
         {
             phase = Phase.Pick;
             Position++;
@@ -103,6 +104,8 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
                 return screen is { TaskWindow: true, TaskDone: true } ? WalkStep.CloseTask : WalkStep.None;
 
             default:
+                if (screen.BuybackPrompt)
+                    return WalkStep.GiveUpBuyback;
                 if (screen.TaskWindow)
                     return WalkStep.CloseTask;
                 if (screen.Talk)

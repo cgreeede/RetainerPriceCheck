@@ -37,6 +37,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Largest stack to put in one listing.</summary>
     public int MaxListingQuantity = 99;
 
+    /// <summary>Which advice to include on the "Sell to NPC" tab.</summary>
+    public AdviceGroup NpcGroups = AdviceGroup.SellToNpc;
+
+    public bool NpcFromRetainers = true;
+    public bool NpcFromBags;
+
     /// <summary>When updating prices, also raise ones that are too low.</summary>
     public bool RaisePrices;
 
