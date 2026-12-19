@@ -1,6 +1,6 @@
 # Retainer Price Check
 
-A read-only Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
+A Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
 Universalis for your home world, and suggests a price. It never moves items or sets prices.
 
 ## Install
@@ -14,11 +14,24 @@ Universalis for your home world, and suggests a price. It never moves items or s
 
 ## Use
 
-1. At a summoning bell, open each retainer's inventory (**Entrust or withdraw items**) for a couple of seconds.
-   Open their sell list too if you want to check what they already have listed.
-2. Type `/rprice`. Click a row to copy its price. Hover over it for the reasoning, recent sales and listings.
+1. Use a summoning bell. When the retainer list opens, press **Scan all retainers** and leave the menus alone until
+   it finishes. It opens each retainer's sell list, reads it, and moves on.
+2. Type `/rprice` any time. Click a row to copy its price. Hover over it for the reasoning, recent sales and listings.
 
-The game only loads a retainer's items while that retainer is open, so the plugin remembers the last visit.
+The game only loads a retainer's items while that retainer is open, so the plugin remembers the last scan.
+Opening a retainer's inventory or sell list yourself updates it too.
+
+Don't run the scan while another plugin, such as AutoRetainer, is working through your retainers.
+
+## Automatic checks
+
+- Prices are checked again every 30 minutes while you play, even with the window closed.
+- You get a chat message when one of your listings is undercut and lowering it makes sense.
+- The window opens by itself at a summoning bell.
+- Optional, off by default: start the retainer scan as soon as you use a bell.
+
+Each of these can be turned off under Settings. Undercut alerts use the sell list from your last visit, so an item
+that has since sold can still trigger one.
 
 ## How the price is chosen
 

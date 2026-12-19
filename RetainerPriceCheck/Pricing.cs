@@ -62,6 +62,13 @@ public static class Pricing
 
     public static long AfterTax(long amount) => (long)Math.Floor(amount * (1 - SellerTax));
 
+    /// <summary>
+    /// True if someone is cheaper than your listing and lowering it makes sense. Stays false when
+    /// the cheaper stock isn't worth chasing.
+    /// </summary>
+    public static bool IsUndercut(long myPrice, Suggestion s)
+        => s.Advice == Advice.Sell && s.Lowest > 0 && s.Lowest < myPrice && s.Price < myPrice;
+
     /// <param name="vendorPrice">What an NPC pays per unit, or 0 if it can't be sold to one.</param>
     public static Suggestion Suggest(
         MarketData market, bool hq, int quantity, long vendorPrice,

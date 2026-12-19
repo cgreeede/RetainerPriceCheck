@@ -92,6 +92,25 @@ public sealed class MainWindow : Window
         }
 
         ImGui.SameLine();
+        var bell = plugin.Bell;
+        if (bell.Running)
+        {
+            if (ImGui.Button("Stop scanning"))
+                bell.Stop("Scan stopped. You may need to close the retainer's menu.");
+        }
+        else
+        {
+            using (ImRaii.Disabled(!bell.CanStart))
+            {
+                if (ImGui.Button("Scan all retainers"))
+                    bell.Start();
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Use this while the retainer list is open at a summoning bell.");
+        }
+
+        ImGui.SameLine();
         if (market.Busy)
             ImGui.Text($"Checking {market.Done} of {market.Total} items...");
         else if (market.Error is { } error)
@@ -101,9 +120,12 @@ public sealed class MainWindow : Window
         else
             ImGui.Text($"Prices for {Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ToString()}. Click an item to copy its price.");
 
-        if (plugin.Scanner.Unscanned.Count > 0)
+        if (bell.Status is { } status)
+            ImGui.Text(status);
+
+        if (plugin.Scanner.Unscanned.Count > 0 && !bell.Running)
             ImGui.TextColored(ImGuiColors.DalamudYellow,
-                $"Not scanned yet: {string.Join(", ", plugin.Scanner.Unscanned)}. Open their inventory at a summoning bell.");
+                $"Not scanned yet: {string.Join(", ", plugin.Scanner.Unscanned)}. Press Scan all retainers at a summoning bell.");
     }
 
     private void DrawTable(string id, List<Row> source, bool listed)
@@ -142,8 +164,8 @@ public sealed class MainWindow : Window
         if (rows.Count == 0)
         {
             ImGui.TextWrapped(listed
-                ? "Nothing here. Open a retainer's sell list at a summoning bell to load what they have listed."
-                : "Nothing here. Retainer items appear after you open each retainer's inventory at a summoning bell.");
+                ? "Nothing here. Press Scan all retainers at a summoning bell to load what they have listed."
+                : "Nothing here. Press Scan all retainers at a summoning bell to load their items.");
             return;
         }
 
@@ -296,7 +318,7 @@ public sealed class MainWindow : Window
     private void DrawRetainers()
     {
         ImGui.TextWrapped("The game only loads a retainer's items while you have them open, so each one shows what they had "
-            + "when you last visited. Open a retainer's inventory to update it, and their sell list to update what's listed.");
+            + "at the last scan. Press Scan all retainers at a summoning bell to update them, or open one yourself.");
         ImGui.Spacing();
 
         foreach (var retainer in plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Values)
@@ -326,6 +348,10 @@ public sealed class MainWindow : Window
             changed |= ImGui.SliderInt("Check prices again after (minutes)", ref config.CacheMinutes, 10, 240);
         }
 
+        changed |= ImGui.Checkbox("Keep checking prices while this window is closed", ref config.CheckInBackground);
+        changed |= ImGui.Checkbox("Tell me in chat when I'm undercut", ref config.NotifyUndercut);
+        changed |= ImGui.Checkbox("Open this window at the summoning bell", ref config.OpenAtBell);
+        changed |= ImGui.Checkbox("Scan all retainers as soon as I use a summoning bell", ref config.ScanAtBell);
         changed |= ImGui.Checkbox("Include the armoury chest", ref config.IncludeArmoury);
         ImGui.TextDisabled("After changing the days of sales, press Refresh prices.");
 

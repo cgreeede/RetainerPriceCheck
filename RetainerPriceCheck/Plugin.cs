@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -24,6 +25,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static IChatGui Chat { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     public const string BagsName = "My bags";
@@ -32,9 +35,16 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windows = new("RetainerPriceCheck");
     private readonly MainWindow window;
     private DateTime nextScan;
+    private DateTime nextBackgroundScan;
+    private DateTime nextBackgroundFetch;
+    private bool atBell;
+
+    // Listings already announced, so each one is only mentioned once per asking price.
+    private readonly HashSet<(string, uint, bool, long)> announced = [];
 
     public Configuration Config { get; }
     public InventoryScanner Scanner { get; }
+    public BellDriver Bell { get; }
     public MarketCache Market { get; }
     public List<Row> ToSell { get; private set; } = [];
     public List<Row> Listed { get; private set; } = [];
@@ -43,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Scanner = new InventoryScanner(Config);
+        Bell = new BellDriver(Scanner);
         Market = new MarketCache(Config);
         window = new MainWindow(this);
         windows.AddWindow(window);
@@ -74,14 +85,17 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnUpdate(IFramework framework)
     {
+        Bell.Tick();
+
         if (DateTime.UtcNow < nextScan)
             return;
-        nextScan = DateTime.UtcNow.AddSeconds(1);
+        nextScan = DateTime.UtcNow.AddSeconds(Bell.Running ? 0.5 : 1);
 
         if (!PlayerState.IsLoaded || PlayerState.ContentId == 0)
         {
             ToSell = [];
             Listed = [];
+            announced.Clear();
             return;
         }
 
@@ -89,12 +103,56 @@ public sealed class Plugin : IDalamudPlugin
         if (Scanner.ScanRetainer(PlayerState.ContentId))
             Config.Save();
 
+        // The retainer list closes and reopens around each retainer, so this only counts once per bell visit.
+        if (!Condition[ConditionFlag.OccupiedSummoningBell])
+        {
+            atBell = false;
+        }
+        else if (!atBell && InventoryScanner.IsOpen("RetainerList"))
+        {
+            atBell = true;
+            if (Config.OpenAtBell)
+                window.IsOpen = true;
+            if (Config.ScanAtBell)
+                Bell.Start();
+        }
+
         if (!window.IsOpen)
-            return;
+        {
+            if (!Config.CheckInBackground || DateTime.UtcNow < nextBackgroundScan)
+                return;
+            nextBackgroundScan = DateTime.UtcNow.AddSeconds(10);
+        }
 
         Scanner.ScanBags();
         BuildRows();
-        RefreshPrices(false);
+
+        // With the window closed, new items wait a few minutes so looting doesn't send a request each time.
+        if (window.IsOpen || DateTime.UtcNow >= nextBackgroundFetch)
+        {
+            nextBackgroundFetch = DateTime.UtcNow.AddMinutes(5);
+            RefreshPrices(false);
+        }
+
+        if (Config.NotifyUndercut && !Market.Busy)
+            AnnounceUndercuts();
+    }
+
+    private void AnnounceUndercuts()
+    {
+        var undercut = Listed
+            .Where(r => r.Suggestion is { } s && Pricing.IsUndercut(r.MyPrice, s)
+                && announced.Add((r.Location, r.ItemId, r.Hq, r.MyPrice)))
+            .ToList();
+
+        foreach (var row in undercut.Take(5))
+        {
+            Chat.Print($"{row.Name}{(row.Hq ? " (HQ)" : "")} on {row.Location} was undercut. Yours: {row.MyPrice:N0}, "
+                + $"lowest: {row.Suggestion!.Lowest:N0}, suggested: {row.Suggestion.Price:N0}.", "Price Check");
+        }
+
+        if (undercut.Count > 5)
+            Chat.Print($"{undercut.Count - 5} more listings were undercut. Type {Command} to see them.", "Price Check");
     }
 
     private void BuildRows()

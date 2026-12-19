@@ -13,6 +13,18 @@ public sealed class Configuration : IPluginConfiguration
     public bool IncludeArmoury;
     public int CacheMinutes = 30;
 
+    /// <summary>Keep checking prices while the window is closed.</summary>
+    public bool CheckInBackground = true;
+
+    /// <summary>Print a chat message when one of your listings is undercut.</summary>
+    public bool NotifyUndercut = true;
+
+    /// <summary>Open the window when the retainer list opens at a summoning bell.</summary>
+    public bool OpenAtBell = true;
+
+    /// <summary>Visit every retainer as soon as the retainer list opens.</summary>
+    public bool ScanAtBell;
+
     /// <summary>Last known retainer contents, by character and then retainer id.</summary>
     public Dictionary<ulong, Dictionary<ulong, RetainerSnapshot>> Retainers = [];
 

@@ -34,6 +34,9 @@ public sealed unsafe class InventoryScanner(Configuration config)
     /// <summary>Retainers the game knows about that haven't been scanned. Filled after visiting a bell.</summary>
     public List<string> Unscanned { get; private set; } = [];
 
+    /// <summary>Set once an open sell list has been fully read. Whoever waits for it resets it first.</summary>
+    public bool SellListScanned { get; set; }
+
     public Dictionary<ulong, RetainerSnapshot> Snapshots(ulong character)
     {
         if (!config.Retainers.TryGetValue(character, out var result))
@@ -92,7 +95,15 @@ public sealed unsafe class InventoryScanner(Configuration config)
         snapshot ??= new RetainerSnapshot();
 
         var items = Merge(raw);
-        var listed = sellListOpen ? Read([InventoryType.RetainerMarket], true) ?? snapshot.Listed : snapshot.Listed;
+        var listed = snapshot.Listed;
+
+        // A price of 0 means prices haven't arrived yet.
+        if (sellListOpen && Read([InventoryType.RetainerMarket], true) is { } current && current.All(i => i.Price > 0))
+        {
+            listed = current;
+            SellListScanned = true;
+        }
+
         var same = !isNew && Same(items, snapshot.Items) && Same(listed, snapshot.Listed)
             && DateTime.UtcNow - snapshot.ScannedUtc < TimeSpan.FromMinutes(1);
         if (same)
@@ -130,7 +141,7 @@ public sealed unsafe class InventoryScanner(Configuration config)
         return dismissed.Count > 0;
     }
 
-    private static bool IsOpen(string addon)
+    public static bool IsOpen(string addon)
     {
         var ptr = Plugin.GameGui.GetAddonByName(addon);
         return !ptr.IsNull && ptr.IsReady && ptr.IsVisible;
