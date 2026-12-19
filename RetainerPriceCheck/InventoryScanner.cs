@@ -9,7 +9,7 @@ namespace RetainerPriceCheck;
 /// <summary>Reads item containers from game memory. Call only from the framework thread.</summary>
 public sealed unsafe class InventoryScanner(Configuration config)
 {
-    private static readonly InventoryType[] Bags =
+    public static readonly InventoryType[] Bags =
     [
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
     ];

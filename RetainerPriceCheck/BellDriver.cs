@@ -14,20 +14,15 @@ using Lumina.Text.ReadOnly;
 namespace RetainerPriceCheck;
 
 /// <summary>
-/// Visits retainers at a summoning bell, either to scan them or to withdraw items. Menu entries are matched by the game's own text, so it can't pick a different one.
+/// Visits retainers at a summoning bell and runs a job at each one. Menu entries are matched by the game's own text, so it can't pick a different one.
 /// </summary>
-public sealed unsafe class BellDriver(InventoryScanner scanner)
+public sealed unsafe class BellDriver
 {
-    // Rows of the game's Addon text sheet.
-    private const uint EntrustOrWithdrawText = 2378;
-    private const uint SellFromInventoryText = 2380;
+    // Row of the game's Addon text sheet.
     private const uint QuitText = 2383;
 
-    private static readonly string[] ScanWindows = ["RetainerSellList"];
-    private static readonly string[] WithdrawWindows = ["InventoryRetainer", "InventoryRetainerLarge"];
-
     private RetainerWalk? walk;
-    private Withdrawer? withdrawer;
+    private IBellJob? job;
     private int closeAttempts;
     private bool working;
     private string taskText = "";
@@ -39,12 +34,8 @@ public sealed unsafe class BellDriver(InventoryScanner scanner)
     public bool CanStart => !Running && Plugin.Condition[ConditionFlag.OccupiedSummoningBell]
         && InventoryScanner.IsOpen("RetainerList");
 
-    public void Scan() => Start(null, null);
-
     /// <param name="retainers">Retainers worth visiting, or null for all of them.</param>
-    public void Withdraw(Withdrawer job, IReadOnlySet<ulong>? retainers) => Start(job, retainers);
-
-    private void Start(Withdrawer? job, IReadOnlySet<ulong>? retainers)
+    public void Start(IBellJob newJob, IReadOnlySet<ulong>? retainers = null)
     {
         if (!CanStart)
             return;
@@ -69,8 +60,7 @@ public sealed unsafe class BellDriver(InventoryScanner scanner)
         }
 
         var sheet = Plugin.DataManager.GetExcelSheet<Addon>();
-        taskText = FirstText(sheet.GetRow(job is null ? SellFromInventoryText : EntrustOrWithdrawText));
-        withdrawer = job;
+        taskText = FirstText(sheet.GetRow(newJob.MenuText));
         quitText = FirstText(sheet.GetRow(QuitText));
         if (taskText.Length < 3 || quitText.Length < 2)
         {
@@ -78,41 +68,62 @@ public sealed unsafe class BellDriver(InventoryScanner scanner)
             return;
         }
 
+        job = newJob;
         walk = new RetainerWalk(rows, DateTime.UtcNow);
         Status = null;
     }
 
-    public void Cancel() => Stop(Report("Stopped. You may need to close the retainer's menu."));
+    public void Cancel() => Stop("Stopped. You may need to close the retainer's menu.");
 
-    private void Stop(string status)
+    private void Stop(string? problem)
     {
+        if (walk is { } ended && job is { } done)
+            Status = done.Report(problem, ended.Position - ended.Skipped);
         walk = null;
-        withdrawer = null;
-        Status = status;
+        job = null;
     }
 
     /// <summary>Call every frame on the framework thread.</summary>
     public void Tick()
     {
-        if (walk is not { } current)
+        if (walk is not { } current || job is not { } active)
             return;
 
         try
         {
             if (!Plugin.Condition[ConditionFlag.OccupiedSummoningBell])
             {
-                Stop(Report("Stopped because you left the summoning bell."));
+                Stop("Stopped because you left the summoning bell.");
                 return;
             }
 
-            var windows = withdrawer is null ? ScanWindows : WithdrawWindows;
-            var windowOpen = windows.Any(InventoryScanner.IsOpen);
+            var windowOpen = active.Windows.Any(InventoryScanner.IsOpen);
             var entry = FindMenuEntry(taskText);
             var quit = FindMenuEntry(quitText);
-            var screen = new BellScreen(InventoryScanner.IsOpen("RetainerList"), InventoryScanner.IsOpen("Talk"),
-                entry >= 0, quit >= 0, windowOpen, TaskDone(current, windowOpen));
+            var now = DateTime.UtcNow;
 
-            var step = current.Next(screen, DateTime.UtcNow);
+            var taskDone = false;
+            if (working && windowOpen)
+            {
+                var before = active.Progress;
+                taskDone = active.Tick(now);
+                if (active.Progress != before)
+                    current.KeepAlive(now);
+                if (active.Fault is { } fault)
+                {
+                    Plugin.Log.Warning("Retainer visit stopped: {Fault}", fault);
+                    Plugin.Chat.PrintError(fault, "Price Check");
+                    Stop(fault);
+                    return;
+                }
+
+                current.EndEarly = active.EndEarly;
+            }
+
+            var screen = new BellScreen(InventoryScanner.IsOpen("RetainerList"), InventoryScanner.IsOpen("Talk"),
+                entry >= 0, quit >= 0, windowOpen, taskDone);
+
+            var step = current.Next(screen, now);
             if (step != WalkStep.None)
                 Plugin.Log.Debug("Retainer visit {Position}/{Count}: {Step}", current.Position + 1, current.Count, step);
 
@@ -120,80 +131,43 @@ public sealed unsafe class BellDriver(InventoryScanner scanner)
             {
                 case WalkStep.OpenRetainer:
                     working = false;
-                    withdrawer?.NextRetainer();
+                    active.NextRetainer();
                     OpenRetainer(current.Current);
                     break;
                 case WalkStep.AdvanceTalk:
                     AdvanceTalk();
                     break;
                 case WalkStep.ChooseTask:
-                    scanner.SellListScanned = false;
                     closeAttempts = 0;
                     working = true;
                     ChooseMenuEntry(entry);
                     break;
                 case WalkStep.CloseTask:
                     working = false;
-                    CloseWindow(windows);
+                    CloseWindow(active.Windows);
                     break;
                 case WalkStep.ChooseQuit:
                     ChooseMenuEntry(quit);
                     break;
                 case WalkStep.Finished:
-                    var skipped = current.Skipped > 0 ? $" Skipped {current.Skipped} that couldn't be used." : "";
-                    Stop(Report($"Scanned {current.Count - current.Skipped} retainers.{skipped}"));
+                    Stop(null);
                     break;
                 case WalkStep.TimedOut:
                     Plugin.Log.Warning("Retainer visit timed out at {Position}/{Count}: {Screen}",
                         current.Position + 1, current.Count, screen);
-                    Stop(Report($"Got stuck on retainer {current.Position + 1} of {current.Count}. Close their menu and try again."));
+                    Stop($"Got stuck on retainer {current.Position + 1} of {current.Count}. Close their menu and try again.");
                     break;
                 default:
-                    Status = $"{(withdrawer is null ? "Scanning" : "Withdrawing from")} retainer "
-                        + $"{Math.Min(current.Position + 1, current.Count)} of {current.Count}..."
-                        + (withdrawer is { } w ? $" {w.Moved} stacks so far." : "");
+                    Status = $"{active.Verb} retainer {Math.Min(current.Position + 1, current.Count)} of {current.Count}..."
+                        + (active.Progress > 0 ? $" {active.Progress} stacks so far." : "");
                     break;
             }
         }
         catch (Exception ex)
         {
             Plugin.Log.Error(ex, "Retainer visit failed");
-            Stop(Report("Stopped because of an error. Details are in /xllog."));
+            Stop("Stopped because of an error. Details are in /xllog.");
         }
-    }
-
-    private bool TaskDone(RetainerWalk current, bool windowOpen)
-    {
-        if (!working || !windowOpen)
-            return false;
-
-        if (withdrawer is not { } job)
-            return scanner.SellListScanned;
-
-        var (moved, refused) = (job.Moved, job.Refused);
-        var done = job.Tick(DateTime.UtcNow);
-        if (job.Moved != moved || job.Refused != refused)
-            current.KeepAlive(DateTime.UtcNow);
-        current.EndEarly = job.BagsFull || job.Broken;
-        return done;
-    }
-
-    /// <summary>For withdrawals, says what was moved. Otherwise returns the message unchanged.</summary>
-    private string Report(string message)
-    {
-        if (withdrawer is not { } job)
-            return message;
-
-        var text = $"Withdrew {job.Moved} stacks.";
-        if (job.Broken)
-            text += " Stopped because several in a row wouldn't move.";
-        else if (job.BagsFull)
-            text += " Your bags are full.";
-        else if (!message.StartsWith("Scanned"))
-            text += $" {message}";
-        if (job.Refused > 0)
-            text += $" {job.Refused} couldn't be taken, often because you already carry a unique item.";
-        return text;
     }
 
     /// <summary>The fixed start of a menu text, without parts the game fills in such as "(Slots filled: 12)".</summary>

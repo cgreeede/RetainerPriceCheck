@@ -19,6 +19,10 @@ public sealed class MainWindow : Window
     private string filter = "";
     private string location = Everywhere;
     private bool hideVendor;
+    private bool showUncertain;
+    private readonly HashSet<(uint ItemId, bool Hq)> ticked = [];
+    private Dictionary<(uint ItemId, bool Hq), long> toConfirm = [];
+    private string confirmText = "";
     private bool jumpToSettings;
     private string? copied;
     private DateTime copiedAt;
@@ -73,6 +77,12 @@ public sealed class MainWindow : Window
                 DrawWithdraw();
         }
 
+        using (var tab = ImRaii.TabItem("List for sale"))
+        {
+            if (tab.Success)
+                DrawListing();
+        }
+
         using (var tab = ImRaii.TabItem("Retainers"))
         {
             if (tab.Success)
@@ -109,7 +119,7 @@ public sealed class MainWindow : Window
             using (ImRaii.Disabled(!bell.CanStart))
             {
                 if (ImGui.Button("Scan all retainers"))
-                    bell.Scan();
+                    bell.Start(new ScanJob(plugin.Scanner));
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -382,6 +392,139 @@ public sealed class MainWindow : Window
 
             ImGui.SameLine();
             ImGui.TextDisabled(detail);
+        }
+    }
+
+    private sealed record Offer(uint ItemId, bool Hq, string Name, int Quantity, long Price, double PerDay, string Reason);
+
+    private void DrawListing()
+    {
+        var config = plugin.Config;
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.TextWrapped("Tick what you want on the market board. Items are listed at the price shown here, most valuable first, "
+            + "up to 20 per retainer. If the game shows a different price at any point, it stops.");
+
+        using (ImRaii.Disabled(plugin.Bell.Running))
+        {
+            if (ImGui.RadioButton("From my bags", config.ListFromBags))
+                SetSource(true);
+            ImGui.SameLine();
+            if (ImGui.RadioButton("From each retainer's own items", !config.ListFromBags))
+                SetSource(false);
+        }
+
+        ImGui.SetNextItemWidth(150 * scale);
+        if (ImGui.SliderInt("Most per listing", ref config.MaxListingQuantity, 1, 99))
+        {
+            config.MaxListingQuantity = Math.Clamp(config.MaxListingQuantity, 1, 99);
+            config.Save();
+        }
+
+        ImGui.SameLine();
+        ImGui.Checkbox("Show uncertain prices", ref showUncertain);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Also shows items with few recent sales, or market data older than two days. Check these yourself.");
+
+        var now = DateTimeOffset.UtcNow;
+        var offers = plugin.ToSell
+            .Where(r => r.ItemId >= 20 && r.Location == Plugin.BagsName == config.ListFromBags)
+            .Where(r => r is { Suggestion: { Advice: Advice.Sell, Price: > 0 and <= Lister.MaxPrice } s, Market: { } m }
+                && (showUncertain || Pricing.IsReliable(s, m, now)))
+            .GroupBy(r => (r.ItemId, r.Hq))
+            .Select(g => new Offer(g.Key.ItemId, g.Key.Hq, g.First().Name, g.Sum(r => r.Quantity),
+                g.First().Suggestion!.Price, g.First().Suggestion!.UnitsPerDay, g.First().Suggestion!.Reason))
+            .OrderByDescending(o => o.Price * o.Quantity)
+            .ToList();
+        var chosen = offers.Where(o => ticked.Contains((o.ItemId, o.Hq))).ToList();
+
+        if (ImGui.Button("Tick all"))
+            ticked.UnionWith(offers.Select(o => (o.ItemId, o.Hq)));
+        ImGui.SameLine();
+        if (ImGui.Button("Untick all"))
+            ticked.Clear();
+        ImGui.SameLine();
+
+        var problem = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Count == 0 ? "Scan your retainers first."
+            : plugin.Bell.Running ? "Already working through your retainers."
+            : plugin.Market.Busy ? "Waiting for prices."
+            : chosen.Count == 0 ? "Tick at least one item."
+            : !plugin.Bell.CanStart ? "Open the retainer list at a summoning bell."
+            : null;
+
+        using (ImRaii.Disabled(problem is not null))
+        {
+            if (ImGui.Button("List ticked items..."))
+            {
+                // Fixed now, so what gets listed is exactly what was on screen.
+                toConfirm = chosen.ToDictionary(o => (o.ItemId, o.Hq), o => o.Price);
+                confirmText = $"List {chosen.Count} kinds of items, worth up to {chosen.Sum(o => o.Price * o.Quantity):N0} gil before tax?";
+                ImGui.OpenPopup("confirm");
+            }
+        }
+
+        if (problem is not null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(problem);
+        }
+
+        using (var popup = ImRaii.Popup("confirm"))
+        {
+            if (popup.Success)
+            {
+                ImGui.Text(confirmText);
+                if (ImGui.Button("List them"))
+                {
+                    plugin.ListForSale(toConfirm);
+                    ticked.Clear();
+                    ImGui.CloseCurrentPopup();
+                }
+
+                ImGui.SameLine();
+                if (ImGui.Button("Cancel"))
+                    ImGui.CloseCurrentPopup();
+            }
+        }
+
+        using var table = ImRaii.Table("offers", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
+        if (!table.Success)
+            return;
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 55 * scale);
+        ImGui.TableSetupColumn("Price each", ImGuiTableColumnFlags.WidthFixed, 90 * scale);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 100 * scale);
+        ImGui.TableSetupColumn("Sold/day", ImGuiTableColumnFlags.WidthFixed, 70 * scale);
+        ImGui.TableHeadersRow();
+
+        foreach (var offer in offers)
+        {
+            var key = (offer.ItemId, offer.Hq);
+            var on = ticked.Contains(key);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            if (ImGui.Checkbox($"{offer.Name}{(offer.Hq ? " (HQ)" : "")}###{offer.ItemId}{offer.Hq}", ref on))
+            {
+                if (on)
+                    ticked.Add(key);
+                else
+                    ticked.Remove(key);
+            }
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(offer.Reason);
+            Cell(offer.Quantity.ToString("N0"));
+            Cell(Gil(offer.Price));
+            Cell(Gil(offer.Price * offer.Quantity));
+            Cell(offer.PerDay.ToString("0.#"));
+        }
+
+        void SetSource(bool bags)
+        {
+            config.ListFromBags = bags;
+            config.Save();
+            ticked.Clear();
         }
     }
 

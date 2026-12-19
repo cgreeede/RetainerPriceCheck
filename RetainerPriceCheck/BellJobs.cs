@@ -1,0 +1,105 @@
+using System;
+
+namespace RetainerPriceCheck;
+
+/// <summary>Something to do at each retainer.</summary>
+public interface IBellJob
+{
+    /// <summary>Row in the game's Addon text sheet for the retainer menu entry to open.</summary>
+    uint MenuText { get; }
+
+    /// <summary>Windows that belong to that entry.</summary>
+    string[] Windows { get; }
+
+    string Verb { get; }
+
+    /// <summary>Changes whenever something gets done, which restarts the time limit.</summary>
+    int Progress { get; }
+
+    /// <summary>No point visiting more retainers.</summary>
+    bool EndEarly { get; }
+
+    /// <summary>A reason to stop right now with the windows left as they are.</summary>
+    string? Fault { get; }
+
+    void NextRetainer();
+
+    /// <summary>Called every frame while the window is open. Returns true when done with this retainer.</summary>
+    bool Tick(DateTime now);
+
+    /// <param name="problem">Why it stopped, or null if it ran to the end.</param>
+    string Report(string? problem, int visited);
+}
+
+public sealed class ScanJob(InventoryScanner scanner) : IBellJob
+{
+    public uint MenuText => 2380; // Sell items in your inventory on the market.
+    public string[] Windows => ["RetainerSellList"];
+    public string Verb => "Scanning";
+    public int Progress => 0;
+    public bool EndEarly => false;
+    public string? Fault => null;
+
+    public void NextRetainer() => scanner.SellListScanned = false;
+
+    public bool Tick(DateTime now) => scanner.SellListScanned;
+
+    public string Report(string? problem, int visited) => problem ?? $"Scanned {visited} retainers.";
+}
+
+public sealed class WithdrawJob(Withdrawer withdrawer) : IBellJob
+{
+    public uint MenuText => 2378; // Entrust or withdraw items.
+    public string[] Windows => ["InventoryRetainer", "InventoryRetainerLarge"];
+    public string Verb => "Withdrawing from";
+    public int Progress => withdrawer.Moved + withdrawer.Refused;
+    public bool EndEarly => withdrawer.BagsFull || withdrawer.Broken;
+    public string? Fault => null;
+
+    public void NextRetainer() => withdrawer.NextRetainer();
+
+    public bool Tick(DateTime now) => withdrawer.Tick(now);
+
+    public string Report(string? problem, int visited)
+    {
+        var text = $"Withdrew {withdrawer.Moved} stacks.";
+        if (problem is not null)
+            text += $" {problem}";
+        else if (withdrawer.Broken)
+            text += " Stopped because several in a row wouldn't move.";
+        else if (withdrawer.BagsFull)
+            text += " Your bags are full.";
+        if (withdrawer.Refused > 0)
+            text += $" {withdrawer.Refused} couldn't be taken, often because you already carry a unique item.";
+        return text;
+    }
+}
+
+public sealed class ListJob(Lister lister, bool fromBags) : IBellJob
+{
+    // Sell items in your inventory, or in your retainer's inventory, on the market.
+    public uint MenuText => fromBags ? 2380u : 2381u;
+    public string[] Windows => ["RetainerSellList", "RetainerSell"];
+    public string Verb => "Listing on";
+    public int Progress => lister.Listed + lister.Refused;
+
+    // Bags are shared, so once they're done so is the job. Each retainer's own items are separate.
+    public bool EndEarly => fromBags && lister.NothingLeft;
+    public string? Fault => lister.Fault;
+
+    public void NextRetainer() => lister.NextRetainer();
+
+    public bool Tick(DateTime now) => lister.Tick(now);
+
+    public string Report(string? problem, int visited)
+    {
+        var text = $"Listed {lister.Listed} stacks for {lister.Value:N0} gil.";
+        if (problem is not null)
+            text += $" {problem}";
+        else if (fromBags && !lister.NothingLeft)
+            text += " Your retainers' sell lists are full.";
+        if (lister.Refused > 0)
+            text += $" {lister.Refused} couldn't be put up for sale.";
+        return text;
+    }
+}

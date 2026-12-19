@@ -1,8 +1,9 @@
 # Retainer Price Check
 
 A Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
-Universalis for your home world, and suggests a price. It can also
-take items out of your retainers for you. It never sells, lists or discards anything, or changes a price.
+Universalis for your home world, and suggests a price. At a
+summoning bell it can also take items out of your retainers, and list items you pick on the market board. It never
+sells to NPCs, discards anything, or changes the price of something already listed.
 
 ## Install
 
@@ -33,6 +34,17 @@ Don't run the scan while another plugin, such as AutoRetainer, is working throug
 
 It takes the most valuable matching stacks first on each retainer, and stops when your bags are full. Items already
 listed on the market and crystals are left alone.
+
+## List items for sale
+
+1. Scan your retainers first.
+2. In the **List for sale** tab, choose whether to list from your bags or from each retainer's own items.
+3. Tick the items you want. Only items with steady sales and recent market data are shown unless you turn on
+   **Show uncertain prices**.
+4. With the retainer list open at a bell, press **List ticked items**, check the total, and confirm.
+
+It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. It reads the price back
+before confirming and checks the listing afterwards, and stops at the first mismatch.
 
 ## Automatic checks
 

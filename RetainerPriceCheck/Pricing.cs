@@ -85,6 +85,11 @@ public static class Pricing
 
     public static long AfterTax(long amount) => (long)Math.Floor(amount * (1 - SellerTax));
 
+    /// <summary>Good enough to list without a closer look: steady sales and market data from the last two days.</summary>
+    public static bool IsReliable(Suggestion s, MarketData market, DateTimeOffset now)
+        => s.Advice == Advice.Sell && s.Confidence >= Confidence.Medium
+            && market.LastUpload is { } upload && now - upload <= TimeSpan.FromDays(2);
+
     /// <summary>
     /// True if someone is cheaper than your listing and lowering it makes sense. Stays false when
     /// the cheaper stock isn't worth chasing.

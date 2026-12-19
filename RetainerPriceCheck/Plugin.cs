@@ -54,7 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Scanner = new InventoryScanner(Config);
-        Bell = new BellDriver(Scanner);
+        Bell = new BellDriver();
         Market = new MarketCache(Config);
         window = new MainWindow(this);
         windows.AddWindow(window);
@@ -97,7 +97,20 @@ public sealed class Plugin : IDalamudPlugin
             visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => names.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
         }
 
-        Bell.Withdraw(new Withdrawer(wanted, Config.KeepFreeSlots, SuggestFor), visit);
+        Bell.Start(new WithdrawJob(new Withdrawer(wanted, Config.KeepFreeSlots, SuggestFor)), visit);
+    }
+
+    /// <summary>Puts approved items up for sale at exactly the approved prices.</summary>
+    public void ListForSale(IReadOnlyDictionary<(uint ItemId, bool Hq), long> prices)
+    {
+        var fromBags = Config.ListFromBags;
+        var holders = ToSell.Where(r => prices.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
+        var visit = Scanner.Snapshots(PlayerState.ContentId)
+            .Where(s => (s.Value.Listed?.Count ?? 0) < 20 && (fromBags || holders.Contains(s.Value.Name)))
+            .Select(s => s.Key).ToHashSet();
+
+        var desk = new SellDesk(fromBags ? InventoryScanner.Bags : InventoryScanner.RetainerPages);
+        Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity), fromBags), visit);
     }
 
     /// <summary>Priced items on retainers. Crystals don't use bag slots and need a quantity, so they stay put.</summary>
@@ -143,7 +156,7 @@ public sealed class Plugin : IDalamudPlugin
             if (Config.OpenAtBell)
                 window.IsOpen = true;
             if (Config.ScanAtBell)
-                Bell.Scan();
+                Bell.Start(new ScanJob(Scanner));
         }
 
         if (!window.IsOpen)

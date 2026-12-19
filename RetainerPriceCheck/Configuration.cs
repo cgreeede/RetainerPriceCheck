@@ -31,6 +31,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Bag slots to leave empty when withdrawing.</summary>
     public int KeepFreeSlots;
 
+    /// <summary>List from your bags, or from each retainer's own inventory.</summary>
+    public bool ListFromBags = true;
+
+    /// <summary>Largest stack to put in one listing.</summary>
+    public int MaxListingQuantity = 99;
+
     /// <summary>Last known retainer contents, by character and then retainer id.</summary>
     public Dictionary<ulong, Dictionary<ulong, RetainerSnapshot>> Retainers = [];
 
