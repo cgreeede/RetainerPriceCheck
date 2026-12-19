@@ -1,7 +1,8 @@
 # Retainer Price Check
 
 A Dalamud plugin (API 15). It lists what you can sell from your bags and retainers, looks it up on
-Universalis for your home world, and suggests a price. It never moves items or sets prices.
+Universalis for your home world, and suggests a price. It can also
+take items out of your retainers for you. It never sells, lists or discards anything, or changes a price.
 
 ## Install
 
@@ -22,6 +23,16 @@ The game only loads a retainer's items while that retainer is open, so the plugi
 Opening a retainer's inventory or sell list yourself updates it too.
 
 Don't run the scan while another plugin, such as AutoRetainer, is working through your retainers.
+
+## Withdraw items from retainers
+
+1. Scan your retainers first, so there are prices to sort by.
+2. In the **Withdraw** tab, tick what you want: sell to NPC, sell on the market, hold, no price found, or items that
+   can't go on the market.
+3. With the retainer list open at a bell, press **Withdraw from all retainers**.
+
+It takes the most valuable matching stacks first on each retainer, and stops when your bags are full. Items already
+listed on the market and crystals are left alone.
 
 ## Automatic checks
 

@@ -67,6 +67,12 @@ public sealed class MainWindow : Window
                 DrawTable("listed", plugin.Listed, true);
         }
 
+        using (var tab = ImRaii.TabItem("Withdraw"))
+        {
+            if (tab.Success)
+                DrawWithdraw();
+        }
+
         using (var tab = ImRaii.TabItem("Retainers"))
         {
             if (tab.Success)
@@ -95,15 +101,15 @@ public sealed class MainWindow : Window
         var bell = plugin.Bell;
         if (bell.Running)
         {
-            if (ImGui.Button("Stop scanning"))
-                bell.Stop("Scan stopped. You may need to close the retainer's menu.");
+            if (ImGui.Button("Stop"))
+                bell.Cancel();
         }
         else
         {
             using (ImRaii.Disabled(!bell.CanStart))
             {
                 if (ImGui.Button("Scan all retainers"))
-                    bell.Start();
+                    bell.Scan();
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -313,6 +319,70 @@ public sealed class MainWindow : Window
             _ => r => r.Name,
         };
         return (descending ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(r => r.Name).ToList();
+    }
+
+    private void DrawWithdraw()
+    {
+        ImGui.TextWrapped("Takes the kinds of items you tick out of your retainers and puts them in your bags, most valuable "
+            + "first on each retainer, until your bags are full. It never sells or discards anything. Items already listed on "
+            + "the market and crystals stay where they are.");
+        ImGui.Spacing();
+
+        var counts = plugin.Withdrawable.GroupBy(r => Categories.Of(r.Suggestion)).ToDictionary(g => g.Key, g => g.Count());
+        Choice(Category.SellToNpc, "Sell to NPC", "An NPC pays as much as the market after tax.");
+        Choice(Category.Sell, "Sell on the market", "Priced and ready to list.");
+        Choice(Category.Hold, "Hold for now", "Cheaper stock needs to sell first.");
+        Choice(Category.NoPrice, "No price found", "No recent sales or listings, or not checked yet.");
+        Choice(Category.NotMarketable, "Can't go on the market", "Bound, collectable or untradable items, such as used gear.");
+
+        ImGui.Spacing();
+        ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderInt("Bag slots to keep empty", ref plugin.Config.KeepFreeSlots, 0, 139))
+        {
+            plugin.Config.KeepFreeSlots = Math.Clamp(plugin.Config.KeepFreeSlots, 0, 139);
+            plugin.Config.Save();
+        }
+
+        var free = Math.Max(0, Withdrawer.FreeSlots() - plugin.Config.KeepFreeSlots);
+        ImGui.Text($"Room for {free} stacks");
+        ImGui.Spacing();
+
+        var problem = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Count == 0 ? "Scan your retainers first."
+            : plugin.Bell.Running ? "Already working through your retainers."
+            : plugin.Market.Busy ? "Waiting for prices."
+            : plugin.Config.Withdraw == Category.None ? "Tick at least one kind of item."
+            : free == 0 ? "No bag space to use."
+            : !plugin.Bell.CanStart ? "Open the retainer list at a summoning bell."
+            : null;
+
+        using (ImRaii.Disabled(problem is not null))
+        {
+            if (ImGui.Button("Withdraw from all retainers"))
+                plugin.Withdraw();
+        }
+
+        if (problem is not null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(problem);
+        }
+
+        void Choice(Category category, string label, string detail)
+        {
+            var on = plugin.Config.Withdraw.HasFlag(category);
+            var count = category == Category.NotMarketable ? "" : $" ({counts.GetValueOrDefault(category)})";
+            using (ImRaii.Disabled(plugin.Bell.Running))
+            {
+                if (ImGui.Checkbox($"{label}{count}###{category}", ref on))
+                {
+                    plugin.Config.Withdraw ^= category;
+                    plugin.Config.Save();
+                }
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled(detail);
+        }
     }
 
     private void DrawRetainers()

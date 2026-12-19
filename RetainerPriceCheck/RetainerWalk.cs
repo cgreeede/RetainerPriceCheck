@@ -5,15 +5,15 @@ namespace RetainerPriceCheck;
 
 // No Dalamud references in this file, so it can be tested outside the game.
 
-public enum WalkStep { None, OpenRetainer, AdvanceTalk, ChooseSell, CloseSellList, ChooseQuit, Finished, TimedOut }
+public enum WalkStep { None, OpenRetainer, AdvanceTalk, ChooseTask, CloseTask, ChooseQuit, Finished, TimedOut }
 
 /// <summary>What is on screen right now.</summary>
 public readonly record struct BellScreen(
-    bool RetainerList, bool Talk, bool MenuHasSell, bool MenuHasQuit, bool SellList, bool Scanned);
+    bool RetainerList, bool Talk, bool MenuHasTask, bool MenuHasQuit, bool TaskWindow, bool TaskDone);
 
 /// <summary>
-/// Decides the next step when visiting each retainer: open them, open the sell list, wait for the scan,
-/// close it, quit, repeat. Anything unexpected on screen means doing nothing until the time limit.
+/// Decides the next step when visiting each retainer: open them, open the window the task needs, wait for
+/// the task, close it, quit, repeat. Anything unexpected on screen means doing nothing until the time limit.
 /// </summary>
 public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
 {
@@ -21,7 +21,7 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
     private static readonly TimeSpan BeforeRepeat = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(15);
 
-    private enum Phase { Pick, Enter, Scan, Leave }
+    private enum Phase { Pick, Enter, Task, Leave }
 
     private Phase phase = Phase.Pick;
     private WalkStep lastStep;
@@ -34,6 +34,12 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
 
     /// <summary>List row of the retainer being visited.</summary>
     public int Current => retainers[Position];
+
+    /// <summary>Set to finish after leaving the current retainer.</summary>
+    public bool EndEarly { get; set; }
+
+    /// <summary>Restarts the time limit. Call when a long task makes progress.</summary>
+    public void KeepAlive(DateTime now) => phaseAt = now;
 
     public WalkStep Next(BellScreen screen, DateTime now)
     {
@@ -53,8 +59,8 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
         switch (step)
         {
             case WalkStep.OpenRetainer: Enter(Phase.Enter); break;
-            case WalkStep.ChooseSell: Enter(Phase.Scan); break;
-            case WalkStep.CloseSellList when phase == Phase.Scan: Enter(Phase.Leave); break;
+            case WalkStep.ChooseTask: Enter(Phase.Task); break;
+            case WalkStep.CloseTask when phase == Phase.Task: Enter(Phase.Leave); break;
             case WalkStep.ChooseQuit when phase == Phase.Enter:
                 Skipped++;
                 Enter(Phase.Leave);
@@ -72,7 +78,7 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
 
     private WalkStep Decide(BellScreen screen)
     {
-        if (phase == Phase.Leave && screen is { RetainerList: true, SellList: false, Talk: false, MenuHasQuit: false })
+        if (phase == Phase.Leave && screen is { RetainerList: true, TaskWindow: false, Talk: false, MenuHasQuit: false })
         {
             phase = Phase.Pick;
             Position++;
@@ -81,7 +87,7 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
         switch (phase)
         {
             case Phase.Pick:
-                if (Position >= Count)
+                if (Position >= Count || EndEarly)
                     return WalkStep.Finished;
                 return screen.RetainerList ? WalkStep.OpenRetainer : WalkStep.None;
 
@@ -90,15 +96,15 @@ public sealed class RetainerWalk(IReadOnlyList<int> retainers, DateTime start)
                     return WalkStep.AdvanceTalk;
                 if (!screen.MenuHasQuit)
                     return WalkStep.None;
-                // Without the sell option there is nothing to price on this retainer.
-                return screen.MenuHasSell ? WalkStep.ChooseSell : WalkStep.ChooseQuit;
+                // This retainer doesn't offer what the task needs.
+                return screen.MenuHasTask ? WalkStep.ChooseTask : WalkStep.ChooseQuit;
 
-            case Phase.Scan:
-                return screen is { SellList: true, Scanned: true } ? WalkStep.CloseSellList : WalkStep.None;
+            case Phase.Task:
+                return screen is { TaskWindow: true, TaskDone: true } ? WalkStep.CloseTask : WalkStep.None;
 
             default:
-                if (screen.SellList)
-                    return WalkStep.CloseSellList;
+                if (screen.TaskWindow)
+                    return WalkStep.CloseTask;
                 if (screen.Talk)
                     return WalkStep.AdvanceTalk;
                 return screen.MenuHasQuit ? WalkStep.ChooseQuit : WalkStep.None;

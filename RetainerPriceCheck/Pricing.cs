@@ -55,6 +55,29 @@ public sealed record Suggestion(
     double? DaysToSell,
     string Reason);
 
+/// <summary>Groups of items to withdraw from retainers.</summary>
+[Flags]
+public enum Category
+{
+    None = 0,
+    SellToNpc = 1,
+    Sell = 2,
+    Hold = 4,
+    NoPrice = 8,
+    NotMarketable = 16,
+}
+
+public static class Categories
+{
+    public static Category Of(Suggestion? suggestion) => suggestion?.Advice switch
+    {
+        Advice.Vendor => Category.SellToNpc,
+        Advice.Sell => Category.Sell,
+        Advice.Wait => Category.Hold,
+        _ => Category.NoPrice,
+    };
+}
+
 public static class Pricing
 {
     /// <summary>Highest usual seller tax. Some cities charge less.</summary>

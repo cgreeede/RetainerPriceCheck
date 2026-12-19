@@ -25,6 +25,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Visit every retainer as soon as the retainer list opens.</summary>
     public bool ScanAtBell;
 
+    /// <summary>What "Withdraw" takes from retainers.</summary>
+    public Category Withdraw = Category.SellToNpc;
+
+    /// <summary>Bag slots to leave empty when withdrawing.</summary>
+    public int KeepFreeSlots;
+
     /// <summary>Last known retainer contents, by character and then retainer id.</summary>
     public Dictionary<ulong, Dictionary<ulong, RetainerSnapshot>> Retainers = [];
 

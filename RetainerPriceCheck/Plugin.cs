@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime nextBackgroundScan;
     private DateTime nextBackgroundFetch;
     private bool atBell;
+    private HashSet<string> myRetainers = [];
 
     // Listings already announced, so each one is only mentioned once per asking price.
     private readonly HashSet<(string, uint, bool, long)> announced = [];
@@ -83,6 +84,34 @@ public sealed class Plugin : IDalamudPlugin
     public void RefreshPrices(bool force)
         => Market.Refresh(PlayerState.HomeWorld.RowId, ToSell.Concat(Listed).Select(r => r.ItemId), force);
 
+    /// <summary>Starts withdrawing the chosen categories from every retainer that has some.</summary>
+    public void Withdraw()
+    {
+        var wanted = Config.Withdraw;
+        HashSet<ulong>? visit = null;
+
+        // Items that can't go on the market aren't in the snapshots, so finding them means checking everyone.
+        if (!wanted.HasFlag(Category.NotMarketable))
+        {
+            var names = Withdrawable.Where(r => wanted.HasFlag(Categories.Of(r.Suggestion))).Select(r => r.Location).ToHashSet();
+            visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => names.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+        }
+
+        Bell.Withdraw(new Withdrawer(wanted, Config.KeepFreeSlots, SuggestFor), visit);
+    }
+
+    /// <summary>Priced items on retainers. Crystals don't use bag slots and need a quantity, so they stay put.</summary>
+    public IEnumerable<Row> Withdrawable => ToSell.Where(r => r.Location != BagsName && r.ItemId >= 20);
+
+    private Suggestion? SuggestFor(uint itemId, bool hq, int quantity)
+        => Market.Get(itemId) is { } market && DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var item)
+            ? Pricing.Suggest(market, hq, quantity, VendorPrice(item, hq), myRetainers, Config.Pricing, DateTimeOffset.UtcNow)
+            : null;
+
+    // NPCs pay 10% more for HQ, rounded up.
+    private static long VendorPrice(Item item, bool hq)
+        => hq ? (long)Math.Ceiling(item.PriceLow * 1.1) : item.PriceLow;
+
     private void OnUpdate(IFramework framework)
     {
         Bell.Tick();
@@ -114,7 +143,7 @@ public sealed class Plugin : IDalamudPlugin
             if (Config.OpenAtBell)
                 window.IsOpen = true;
             if (Config.ScanAtBell)
-                Bell.Start();
+                Bell.Scan();
         }
 
         if (!window.IsOpen)
@@ -158,8 +187,7 @@ public sealed class Plugin : IDalamudPlugin
     private void BuildRows()
     {
         var retainers = Scanner.Snapshots(PlayerState.ContentId).Values;
-        var mine = retainers.Select(r => r.Name).ToHashSet();
-        var now = DateTimeOffset.UtcNow;
+        myRetainers = retainers.Select(r => r.Name).ToHashSet();
         var sheet = DataManager.GetExcelSheet<Item>();
 
         var toSell = Scanner.BagItems.Select(i => Build(i, BagsName)).ToList();
@@ -176,12 +204,8 @@ public sealed class Plugin : IDalamudPlugin
         Row Build(StoredItem stored, string location)
         {
             var item = sheet.GetRow(stored.ItemId);
-            // NPCs pay 10% more for HQ, rounded up.
-            var vendor = stored.Hq ? (long)Math.Ceiling(item.PriceLow * 1.1) : item.PriceLow;
             var market = Market.Get(stored.ItemId);
-            var suggestion = market is null
-                ? null
-                : Pricing.Suggest(market, stored.Hq, stored.Quantity, vendor, mine, Config.Pricing, now);
+            var suggestion = SuggestFor(stored.ItemId, stored.Hq, stored.Quantity);
             return new Row(stored.ItemId, item.Name.ToString(), item.Icon, stored.Hq, stored.Quantity, location,
                 stored.Price, market, suggestion);
         }

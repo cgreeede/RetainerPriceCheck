@@ -21,7 +21,7 @@ public sealed unsafe class InventoryScanner(Configuration config)
         InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
     ];
 
-    private static readonly InventoryType[] RetainerPages =
+    public static readonly InventoryType[] RetainerPages =
     [
         InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7,
@@ -141,6 +141,13 @@ public sealed unsafe class InventoryScanner(Configuration config)
         return dismissed.Count > 0;
     }
 
+    /// <summary>
+    /// Items without a search category can't go on the market board. Any spiritbond binds an item to
+    /// you; on collectables that same field holds collectability.
+    /// </summary>
+    public static bool IsMarketable(InventoryItem* slot, Item item)
+        => item.ItemSearchCategory.RowId != 0 && !slot->IsCollectable() && slot->GetSpiritbondOrCollectability() == 0;
+
     public static bool IsOpen(string addon)
     {
         var ptr = Plugin.GameGui.GetAddonByName(addon);
@@ -176,13 +183,8 @@ public sealed unsafe class InventoryScanner(Configuration config)
                 if (slot == null || slot->IsEmpty())
                     continue;
 
-                // Any spiritbond binds the item to you; on collectables this holds collectability.
-                if (slot->IsCollectable() || slot->GetSpiritbondOrCollectability() > 0)
-                    continue;
-
-                // Items without a search category can't be put on the market board.
                 var id = slot->GetBaseItemId();
-                if (!sheet.TryGetRow(id, out var item) || item.ItemSearchCategory.RowId == 0)
+                if (!sheet.TryGetRow(id, out var item) || !IsMarketable(slot, item))
                     continue;
 
                 var price = withPrices ? (long)manager->GetRetainerMarketPrice((short)i) : 0;
