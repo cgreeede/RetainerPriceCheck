@@ -1,0 +1,34 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Configuration;
+
+namespace RetainerPriceCheck;
+
+[Serializable]
+public sealed class Configuration : IPluginConfiguration
+{
+    public int Version { get; set; } = 1;
+
+    public PricingOptions Pricing = new();
+    public bool IncludeArmoury;
+    public int CacheMinutes = 30;
+
+    /// <summary>Last known retainer contents, by character and then retainer id.</summary>
+    public Dictionary<ulong, Dictionary<ulong, RetainerSnapshot>> Retainers = [];
+
+    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+}
+
+[Serializable]
+public sealed class RetainerSnapshot
+{
+    public string Name = "";
+    public DateTime ScannedUtc;
+    public List<StoredItem> Items = [];
+
+    /// <summary>Null until the retainer's sell list has been opened.</summary>
+    public List<StoredItem>? Listed;
+}
+
+/// <param name="Price">Your asking price per unit; 0 for items that aren't listed.</param>
+public sealed record StoredItem(uint ItemId, bool Hq, int Quantity, long Price = 0);

@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Colors;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
+
+namespace RetainerPriceCheck;
+
+public sealed class MainWindow : Window
+{
+    private const string Everywhere = "Everywhere";
+
+    private readonly Plugin plugin;
+    private string filter = "";
+    private string location = Everywhere;
+    private bool hideVendor;
+    private bool jumpToSettings;
+    private string? copied;
+    private DateTime copiedAt;
+
+    public MainWindow(Plugin plugin) : base("Retainer Price Check###RetainerPriceCheck")
+    {
+        this.plugin = plugin;
+        Size = new Vector2(980, 560);
+        SizeCondition = ImGuiCond.FirstUseEver;
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = new Vector2(640, 300),
+            MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
+        };
+    }
+
+    public void OpenSettings()
+    {
+        IsOpen = true;
+        jumpToSettings = true;
+    }
+
+    public override void Draw()
+    {
+        if (!Plugin.PlayerState.IsLoaded)
+        {
+            ImGui.Text("Log in to a character first.");
+            return;
+        }
+
+        DrawHeader();
+
+        using var tabs = ImRaii.TabBar("tabs");
+        if (!tabs.Success)
+            return;
+
+        using (var tab = ImRaii.TabItem("To sell"))
+        {
+            if (tab.Success)
+                DrawTable("sell", plugin.ToSell, false);
+        }
+
+        using (var tab = ImRaii.TabItem("Already listed"))
+        {
+            if (tab.Success)
+                DrawTable("listed", plugin.Listed, true);
+        }
+
+        using (var tab = ImRaii.TabItem("Retainers"))
+        {
+            if (tab.Success)
+                DrawRetainers();
+        }
+
+        var flags = jumpToSettings ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+        jumpToSettings = false;
+        using (var tab = ImRaii.TabItem("Settings", flags))
+        {
+            if (tab.Success)
+                DrawSettings();
+        }
+    }
+
+    private void DrawHeader()
+    {
+        var market = plugin.Market;
+        using (ImRaii.Disabled(market.Busy))
+        {
+            if (ImGui.Button("Refresh prices"))
+                plugin.RefreshPrices(true);
+        }
+
+        ImGui.SameLine();
+        if (market.Busy)
+            ImGui.Text($"Checking {market.Done} of {market.Total} items...");
+        else if (market.Error is { } error)
+            ImGui.TextColored(ImGuiColors.DalamudRed, error);
+        else if (copied is not null && DateTime.UtcNow - copiedAt < TimeSpan.FromSeconds(3))
+            ImGui.TextColored(ImGuiColors.HealerGreen, $"Copied {copied}");
+        else
+            ImGui.Text($"Prices for {Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ToString()}. Click an item to copy its price.");
+
+        if (plugin.Scanner.Unscanned.Count > 0)
+            ImGui.TextColored(ImGuiColors.DalamudYellow,
+                $"Not scanned yet: {string.Join(", ", plugin.Scanner.Unscanned)}. Open their inventory at a summoning bell.");
+    }
+
+    private void DrawTable(string id, List<Row> source, bool listed)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+
+        ImGui.SetNextItemWidth(200 * scale);
+        ImGui.InputTextWithHint("##filter", "Search items", ref filter, 64);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(180 * scale);
+        using (var combo = ImRaii.Combo("##location", location))
+        {
+            if (combo.Success)
+            {
+                foreach (var name in source.Select(r => r.Location).Distinct().Prepend(Everywhere))
+                {
+                    if (ImGui.Selectable(name, name == location))
+                        location = name;
+                }
+            }
+        }
+
+        ImGui.SameLine();
+        ImGui.Checkbox("Hide items better sold to an NPC", ref hideVendor);
+
+        var rows = source
+            .Where(r => location == Everywhere || r.Location == location)
+            .Where(r => filter.Length == 0 || r.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+            .Where(r => !hideVendor || r.Suggestion?.Advice != Advice.Vendor)
+            .ToList();
+
+        var total = rows.Where(r => r.Suggestion is { Advice: Advice.Sell or Advice.Wait })
+            .Sum(r => Pricing.AfterTax(r.Suggestion!.Price * r.Quantity));
+        ImGui.Text($"{rows.Count} items, worth about {total:N0} gil after tax");
+
+        if (rows.Count == 0)
+        {
+            ImGui.TextWrapped(listed
+                ? "Nothing here. Open a retainer's sell list at a summoning bell to load what they have listed."
+                : "Nothing here. Retainer items appear after you open each retainer's inventory at a summoning bell.");
+            return;
+        }
+
+        const ImGuiTableFlags flags = ImGuiTableFlags.Sortable | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY
+            | ImGuiTableFlags.Resizable | ImGuiTableFlags.Hideable | ImGuiTableFlags.BordersInnerV;
+        using var table = ImRaii.Table(id, listed ? 10 : 9, flags);
+        if (!table.Success)
+            return;
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3, 0);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 45 * scale, 1);
+        ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 1.4f, 2);
+        if (listed)
+            ImGui.TableSetupColumn("My price", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 3);
+        ImGui.TableSetupColumn("Suggested", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 4);
+        ImGui.TableSetupColumn("Typical sale", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 5);
+        ImGui.TableSetupColumn("Lowest now", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 6);
+        ImGui.TableSetupColumn("Sold/day", ImGuiTableColumnFlags.WidthFixed, 65 * scale, 7);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.DefaultSort
+            | ImGuiTableColumnFlags.PreferSortDescending, 95 * scale, 8);
+        ImGui.TableSetupColumn("Advice", ImGuiTableColumnFlags.WidthFixed, 130 * scale, 9);
+        ImGui.TableHeadersRow();
+
+        var specs = ImGui.TableGetSortSpecs();
+        if (specs.SpecsCount > 0)
+            rows = Sort(rows, specs.Specs.ColumnUserID, specs.Specs.SortDirection == ImGuiSortDirection.Descending);
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            using var _ = ImRaii.PushId(i);
+            DrawRow(rows[i], listed);
+        }
+    }
+
+    private void DrawRow(Row row, bool listed)
+    {
+        var s = row.Suggestion;
+        var size = new Vector2(ImGui.GetTextLineHeight() * 1.3f);
+
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        var clicked = ImGui.Selectable("##row", false, ImGuiSelectableFlags.SpanAllColumns, new Vector2(0, size.Y));
+        var hovered = ImGui.IsItemHovered();
+        ImGui.SameLine();
+        ImGui.Image(Plugin.Textures.GetFromGameIcon(new GameIconLookup(row.Icon, row.Hq)).GetWrapOrEmpty().Handle, size);
+        ImGui.SameLine();
+        ImGui.Text(row.Hq ? $"{row.Name} (HQ)" : row.Name);
+
+        Cell(row.Quantity.ToString("N0"));
+        Cell(row.Location);
+        if (listed)
+            Cell(Gil(row.MyPrice));
+        Cell(Gil(s?.Price));
+        Cell(Gil(s?.Typical));
+        Cell(Gil(s?.Lowest));
+        Cell(s is { SaleCount: > 0 } ? s.UnitsPerDay.ToString("0.#") : "-");
+        Cell(Gil(s?.Price * row.Quantity));
+
+        ImGui.TableNextColumn();
+        var (text, color) = Describe(row, listed);
+        ImGui.TextColored(color, text);
+
+        if (clicked && s is { Price: > 0 })
+        {
+            ImGui.SetClipboardText(s.Price.ToString());
+            copied = $"{s.Price:N0} for {row.Name}";
+            copiedAt = DateTime.UtcNow;
+        }
+
+        if (hovered && s is not null && row.Market is not null)
+            DrawTooltip(row, s, row.Market);
+    }
+
+    private static void DrawTooltip(Row row, Suggestion s, MarketData market)
+    {
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(420 * ImGuiHelpers.GlobalScale);
+
+        ImGui.TextWrapped(s.Reason);
+        ImGui.Separator();
+        ImGui.Text($"Confidence: {s.Confidence} ({s.SaleCount} sales)");
+        if (s.DaysToSell is { } days)
+            ImGui.Text($"All {row.Quantity:N0} should sell in about {(days < 1 ? "a day or less" : $"{days:0.#} days")}");
+        ImGui.Text(market.LastUpload is { } upload ? $"Market data from {Ago(upload.UtcDateTime)}" : "No market data for this world");
+
+        var sales = market.Sales.Where(x => x.Hq == row.Hq).OrderByDescending(x => x.Time).Take(6).ToList();
+        if (sales.Count > 0)
+        {
+            ImGui.Separator();
+            ImGui.Text("Recent sales");
+            foreach (var sale in sales)
+                ImGui.Text($"  {sale.Price:N0} x{sale.Quantity}, {Ago(sale.Time.UtcDateTime)}");
+        }
+
+        var listings = market.Listings.OrderBy(x => x.Price).Take(6).ToList();
+        if (listings.Count > 0)
+        {
+            ImGui.Separator();
+            ImGui.Text("Listed now");
+            foreach (var l in listings)
+                ImGui.Text($"  {l.Price:N0} x{l.Quantity}{(l.Hq ? " HQ" : "")}, {l.RetainerName}");
+        }
+    }
+
+    private static (string, Vector4) Describe(Row row, bool listed)
+    {
+        if (row.Suggestion is not { } s)
+            return ("Waiting for data", ImGuiColors.DalamudGrey);
+
+        switch (s.Advice)
+        {
+            case Advice.NoData: return ("No data", ImGuiColors.DalamudGrey);
+            case Advice.Vendor: return ("Sell to NPC", ImGuiColors.DalamudOrange);
+            case Advice.Wait: return ("Hold for now", ImGuiColors.DalamudYellow);
+        }
+
+        if (listed && row.MyPrice > 0)
+        {
+            if (row.MyPrice > s.Price)
+                return ("Lower price", ImGuiColors.DalamudYellow);
+            return row.MyPrice < s.Price * 0.95
+                ? ("Could raise", ImGuiColors.ParsedBlue)
+                : ("Good price", ImGuiColors.HealerGreen);
+        }
+
+        return s.Confidence >= Confidence.Medium
+            ? ("Sell", ImGuiColors.HealerGreen)
+            : ("Sell (few sales)", ImGuiColors.DalamudGrey);
+    }
+
+    private static List<Row> Sort(List<Row> rows, uint column, bool descending)
+    {
+        Func<Row, IComparable> key = column switch
+        {
+            1 => r => r.Quantity,
+            2 => r => r.Location,
+            3 => r => r.MyPrice,
+            4 => r => r.Suggestion?.Price ?? 0,
+            5 => r => r.Suggestion?.Typical ?? 0,
+            6 => r => r.Suggestion?.Lowest ?? 0,
+            7 => r => r.Suggestion?.UnitsPerDay ?? 0,
+            8 => r => (r.Suggestion?.Price ?? 0) * r.Quantity,
+            9 => r => r.Suggestion?.Advice ?? Advice.NoData,
+            _ => r => r.Name,
+        };
+        return (descending ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(r => r.Name).ToList();
+    }
+
+    private void DrawRetainers()
+    {
+        ImGui.TextWrapped("The game only loads a retainer's items while you have them open, so each one shows what they had "
+            + "when you last visited. Open a retainer's inventory to update it, and their sell list to update what's listed.");
+        ImGui.Spacing();
+
+        foreach (var retainer in plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Values)
+        {
+            var sellList = retainer.Listed is { } l ? $"{l.Count} listed" : "sell list not opened yet";
+            ImGui.BulletText($"{retainer.Name}: {retainer.Items.Count} sellable items, {sellList}, updated {Ago(retainer.ScannedUtc)}");
+        }
+
+        foreach (var name in plugin.Scanner.Unscanned)
+            ImGui.BulletText($"{name}: not scanned yet");
+    }
+
+    private void DrawSettings()
+    {
+        var config = plugin.Config;
+        var p = config.Pricing;
+        var changed = false;
+
+        using (ImRaii.ItemWidth(220 * ImGuiHelpers.GlobalScale))
+        {
+            changed |= ImGui.SliderInt("Days of sales to use", ref p.HistoryDays, 3, 60);
+            changed |= ImGui.SliderFloat("Days until a sale counts half", ref p.HalfLifeDays, 1, 30, "%.0f");
+            changed |= ImGui.InputInt("Undercut by (gil)", ref p.Undercut);
+            changed |= ImGui.SliderInt("Lowest price (% of typical sale)", ref p.MinPercent, 10, 100);
+            changed |= ImGui.SliderInt("Highest price (% of typical sale)", ref p.MaxPercent, 100, 300);
+            changed |= ImGui.SliderInt("Advise holding if cheaper stock lasts (days)", ref p.MaxWaitDays, 1, 14);
+            changed |= ImGui.SliderInt("Check prices again after (minutes)", ref config.CacheMinutes, 10, 240);
+        }
+
+        changed |= ImGui.Checkbox("Include the armoury chest", ref config.IncludeArmoury);
+        ImGui.TextDisabled("After changing the days of sales, press Refresh prices.");
+
+        if (ImGui.Button("Reset pricing settings"))
+        {
+            config.Pricing = new PricingOptions();
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        // Ctrl+click lets sliders go out of range.
+        p = config.Pricing;
+        p.HistoryDays = Math.Clamp(p.HistoryDays, 1, 90);
+        p.HalfLifeDays = Math.Clamp(p.HalfLifeDays, 0.5f, 90);
+        p.Undercut = Math.Max(0, p.Undercut);
+        p.MinPercent = Math.Clamp(p.MinPercent, 1, 100);
+        p.MaxPercent = Math.Clamp(p.MaxPercent, 100, 1000);
+        p.MaxWaitDays = Math.Clamp(p.MaxWaitDays, 1, 60);
+        config.CacheMinutes = Math.Clamp(config.CacheMinutes, 10, 1440);
+        config.Save();
+    }
+
+    private static void Cell(string text)
+    {
+        ImGui.TableNextColumn();
+        ImGui.Text(text);
+    }
+
+    private static string Gil(long? amount) => amount is > 0 ? amount.Value.ToString("N0") : "-";
+
+    private static string Ago(DateTime utc)
+    {
+        var age = DateTime.UtcNow - utc;
+        return age.TotalMinutes < 1 ? "just now"
+            : age.TotalHours < 1 ? $"{age.TotalMinutes:0} min ago"
+            : age.TotalDays < 1 ? $"{age.TotalHours:0} h ago"
+            : $"{age.TotalDays:0} days ago";
+    }
+}
