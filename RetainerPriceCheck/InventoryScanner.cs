@@ -104,7 +104,10 @@ public sealed unsafe class InventoryScanner(Configuration config)
             SellListScanned = true;
         }
 
-        var same = !isNew && Same(items, snapshot.Items) && Same(listed, snapshot.Listed)
+        var used = Slots.Read(RetainerPages).Count;
+        var wearing = Slots.Read([InventoryType.RetainerEquippedItems]).Count;
+        var same = !isNew && used == snapshot.UsedSlots && wearing == snapshot.Wearing && active->Gil == snapshot.Gil
+            && Same(items, snapshot.Items) && Same(listed, snapshot.Listed)
             && DateTime.UtcNow - snapshot.ScannedUtc < TimeSpan.FromMinutes(1);
         if (same)
             return changed;
@@ -116,6 +119,9 @@ public sealed unsafe class InventoryScanner(Configuration config)
             ScannedUtc = DateTime.UtcNow,
             Items = items,
             Listed = listed,
+            UsedSlots = used,
+            Wearing = wearing,
+            Gil = active->Gil,
         };
         return true;
     }

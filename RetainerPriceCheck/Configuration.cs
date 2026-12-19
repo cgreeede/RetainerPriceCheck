@@ -37,6 +37,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Largest stack to put in one listing.</summary>
     public int MaxListingQuantity = 99;
 
+    /// <summary>Retainers to empty when condensing.</summary>
+    public HashSet<ulong> Emptying = [];
+
     /// <summary>Last known retainer contents, by character and then retainer id.</summary>
     public Dictionary<ulong, Dictionary<ulong, RetainerSnapshot>> Retainers = [];
 
@@ -48,7 +51,17 @@ public sealed class RetainerSnapshot
 {
     public string Name = "";
     public DateTime ScannedUtc;
+    public const int Capacity = 175;
+
     public List<StoredItem> Items = [];
+
+    /// <summary>Item slots in use, including items that can't be sold. -1 until scanned by a version that counts them.</summary>
+    public int UsedSlots = -1;
+
+    public uint Gil;
+
+    /// <summary>Pieces of gear the retainer is wearing.</summary>
+    public int Wearing;
 
     /// <summary>Null until the retainer's sell list has been opened.</summary>
     public List<StoredItem>? Listed;

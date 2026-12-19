@@ -47,32 +47,50 @@ public sealed class ScanJob(InventoryScanner scanner) : IBellJob
     public string Report(string? problem, int visited) => problem ?? $"Scanned {visited} retainers.";
 }
 
-public sealed class WithdrawJob(Withdrawer withdrawer) : IBellJob
+public sealed class WithdrawJob(StackMover mover) : IBellJob
 {
     public uint MenuText => 2378; // Entrust or withdraw items.
     public string[] Windows => ["InventoryRetainer", "InventoryRetainerLarge"];
     public string Verb => "Withdrawing from";
-    public int Progress => withdrawer.Moved + withdrawer.Refused;
-    public bool EndEarly => withdrawer.BagsFull || withdrawer.Broken;
+    public int Progress => mover.Moved + mover.Refused;
+    public bool EndEarly => mover.Full || mover.Broken;
     public string? Fault => null;
 
-    public void NextRetainer() => withdrawer.NextRetainer();
+    public void NextRetainer() => mover.NextRetainer();
 
-    public bool Tick(DateTime now) => withdrawer.Tick(now);
+    public bool Tick(DateTime now) => mover.Tick(now);
 
     public string Report(string? problem, int visited)
     {
-        var text = $"Withdrew {withdrawer.Moved} stacks.";
+        var text = $"Withdrew {mover.Moved} stacks.";
         if (problem is not null)
             text += $" {problem}";
-        else if (withdrawer.Broken)
+        else if (mover.Broken)
             text += " Stopped because several in a row wouldn't move.";
-        else if (withdrawer.BagsFull)
+        else if (mover.Full)
             text += " Your bags are full.";
-        if (withdrawer.Refused > 0)
-            text += $" {withdrawer.Refused} couldn't be taken, often because you already carry a unique item.";
+        if (mover.Refused > 0)
+            text += $" {mover.Refused} couldn't be taken, often because you already carry a unique item.";
         return text;
     }
+}
+
+public sealed class StoreJob(StackMover mover) : IBellJob
+{
+    public uint MenuText => 2378; // Entrust or withdraw items.
+    public string[] Windows => ["InventoryRetainer", "InventoryRetainerLarge"];
+    public string Verb => "Storing on";
+    public int Progress => mover.Moved + mover.Refused;
+
+    // A full retainer only means trying the next one.
+    public bool EndEarly => mover.NothingLeft || mover.Broken;
+    public string? Fault => null;
+
+    public void NextRetainer() => mover.NextRetainer();
+
+    public bool Tick(DateTime now) => mover.Tick(now);
+
+    public string Report(string? problem, int visited) => $"Stored {mover.Moved} stacks. {problem}".TrimEnd();
 }
 
 public sealed class ListJob(Lister lister, bool fromBags) : IBellJob

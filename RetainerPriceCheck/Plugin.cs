@@ -39,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime nextBackgroundFetch;
     private bool atBell;
     private HashSet<string> myRetainers = [];
+    private Condenser? condenser;
 
     // Listings already announced, so each one is only mentioned once per asking price.
     private readonly HashSet<(string, uint, bool, long)> announced = [];
@@ -87,6 +88,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>Starts withdrawing the chosen categories from every retainer that has some.</summary>
     public void Withdraw()
     {
+        condenser = null;
         var wanted = Config.Withdraw;
         HashSet<ulong>? visit = null;
 
@@ -97,12 +99,43 @@ public sealed class Plugin : IDalamudPlugin
             visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => names.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
         }
 
-        Bell.Start(new WithdrawJob(new Withdrawer(wanted, Config.KeepFreeSlots, SuggestFor)), visit);
+        Bell.Start(new WithdrawJob(new StackMover(new WithdrawDesk(wanted, Config.KeepFreeSlots, SuggestFor))), visit);
+    }
+
+    public bool Working => Bell.Running || condenser is { Result: null };
+    public bool CanStart => !Working && Bell.CanStart;
+
+    /// <summary>What to show about the current or last job.</summary>
+    public string? Status => condenser switch
+    {
+        { Result: { } result } => result,
+        not null => $"Condensing, {condenser.Moved} stacks stored. {Bell.Status}",
+        _ => Bell.Status,
+    };
+
+    public void ScanAll()
+    {
+        condenser = null;
+        Bell.Start(new ScanJob(Scanner));
+    }
+
+    /// <summary>Moves everything stored on the chosen retainers onto the others.</summary>
+    public void Condense()
+    {
+        if (CanStart)
+            condenser = new Condenser(new CondenseSteps(Bell, Scanner, PlayerState.ContentId, Config.Emptying.ToHashSet()), DateTime.UtcNow);
+    }
+
+    public void Cancel()
+    {
+        condenser?.Cancel();
+        Bell.Cancel();
     }
 
     /// <summary>Puts approved items up for sale at exactly the approved prices.</summary>
     public void ListForSale(IReadOnlyDictionary<(uint ItemId, bool Hq), long> prices)
     {
+        condenser = null;
         var fromBags = Config.ListFromBags;
         var holders = ToSell.Where(r => prices.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
         var visit = Scanner.Snapshots(PlayerState.ContentId)
@@ -128,10 +161,11 @@ public sealed class Plugin : IDalamudPlugin
     private void OnUpdate(IFramework framework)
     {
         Bell.Tick();
+        condenser?.Tick(DateTime.UtcNow);
 
         if (DateTime.UtcNow < nextScan)
             return;
-        nextScan = DateTime.UtcNow.AddSeconds(Bell.Running ? 0.5 : 1);
+        nextScan = DateTime.UtcNow.AddSeconds(Working ? 0.5 : 1);
 
         if (!PlayerState.IsLoaded || PlayerState.ContentId == 0)
         {
@@ -156,7 +190,7 @@ public sealed class Plugin : IDalamudPlugin
             if (Config.OpenAtBell)
                 window.IsOpen = true;
             if (Config.ScanAtBell)
-                Bell.Start(new ScanJob(Scanner));
+                ScanAll();
         }
 
         if (!window.IsOpen)

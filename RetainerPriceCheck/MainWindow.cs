@@ -83,6 +83,12 @@ public sealed class MainWindow : Window
                 DrawListing();
         }
 
+        using (var tab = ImRaii.TabItem("Condense"))
+        {
+            if (tab.Success)
+                DrawCondense();
+        }
+
         using (var tab = ImRaii.TabItem("Retainers"))
         {
             if (tab.Success)
@@ -108,18 +114,17 @@ public sealed class MainWindow : Window
         }
 
         ImGui.SameLine();
-        var bell = plugin.Bell;
-        if (bell.Running)
+        if (plugin.Working)
         {
             if (ImGui.Button("Stop"))
-                bell.Cancel();
+                plugin.Cancel();
         }
         else
         {
-            using (ImRaii.Disabled(!bell.CanStart))
+            using (ImRaii.Disabled(!plugin.CanStart))
             {
                 if (ImGui.Button("Scan all retainers"))
-                    bell.Start(new ScanJob(plugin.Scanner));
+                    plugin.ScanAll();
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -136,10 +141,10 @@ public sealed class MainWindow : Window
         else
             ImGui.Text($"Prices for {Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ToString()}. Click an item to copy its price.");
 
-        if (bell.Status is { } status)
+        if (plugin.Status is { } status)
             ImGui.Text(status);
 
-        if (plugin.Scanner.Unscanned.Count > 0 && !bell.Running)
+        if (plugin.Scanner.Unscanned.Count > 0 && !plugin.Working)
             ImGui.TextColored(ImGuiColors.DalamudYellow,
                 $"Not scanned yet: {string.Join(", ", plugin.Scanner.Unscanned)}. Press Scan all retainers at a summoning bell.");
     }
@@ -353,16 +358,16 @@ public sealed class MainWindow : Window
             plugin.Config.Save();
         }
 
-        var free = Math.Max(0, Withdrawer.FreeSlots() - plugin.Config.KeepFreeSlots);
+        var free = Math.Max(0, Slots.FreeInBags() - plugin.Config.KeepFreeSlots);
         ImGui.Text($"Room for {free} stacks");
         ImGui.Spacing();
 
         var problem = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Count == 0 ? "Scan your retainers first."
-            : plugin.Bell.Running ? "Already working through your retainers."
+            : plugin.Working ? "Already working through your retainers."
             : plugin.Market.Busy ? "Waiting for prices."
             : plugin.Config.Withdraw == Category.None ? "Tick at least one kind of item."
             : free == 0 ? "No bag space to use."
-            : !plugin.Bell.CanStart ? "Open the retainer list at a summoning bell."
+            : !plugin.CanStart ? "Open the retainer list at a summoning bell."
             : null;
 
         using (ImRaii.Disabled(problem is not null))
@@ -381,7 +386,7 @@ public sealed class MainWindow : Window
         {
             var on = plugin.Config.Withdraw.HasFlag(category);
             var count = category == Category.NotMarketable ? "" : $" ({counts.GetValueOrDefault(category)})";
-            using (ImRaii.Disabled(plugin.Bell.Running))
+            using (ImRaii.Disabled(plugin.Working))
             {
                 if (ImGui.Checkbox($"{label}{count}###{category}", ref on))
                 {
@@ -404,7 +409,7 @@ public sealed class MainWindow : Window
         ImGui.TextWrapped("Tick what you want on the market board. Items are listed at the price shown here, most valuable first, "
             + "up to 20 per retainer. If the game shows a different price at any point, it stops.");
 
-        using (ImRaii.Disabled(plugin.Bell.Running))
+        using (ImRaii.Disabled(plugin.Working))
         {
             if (ImGui.RadioButton("From my bags", config.ListFromBags))
                 SetSource(true);
@@ -445,10 +450,10 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
 
         var problem = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId).Count == 0 ? "Scan your retainers first."
-            : plugin.Bell.Running ? "Already working through your retainers."
+            : plugin.Working ? "Already working through your retainers."
             : plugin.Market.Busy ? "Waiting for prices."
             : chosen.Count == 0 ? "Tick at least one item."
-            : !plugin.Bell.CanStart ? "Open the retainer list at a summoning bell."
+            : !plugin.CanStart ? "Open the retainer list at a summoning bell."
             : null;
 
         using (ImRaii.Disabled(problem is not null))
@@ -525,6 +530,99 @@ public sealed class MainWindow : Window
             config.ListFromBags = bags;
             config.Save();
             ticked.Clear();
+        }
+    }
+
+    private void DrawCondense()
+    {
+        ImGui.TextWrapped("Moves everything stored on some retainers onto the others, for example before you stop paying for "
+            + "extra ones. Tick the retainers to empty. It carries items over in your bags, in as many trips as needed, and "
+            + "leaves what you already carry alone.");
+        ImGui.Spacing();
+
+        var config = plugin.Config;
+        var retainers = plugin.Scanner.Snapshots(Plugin.PlayerState.ContentId);
+        foreach (var (id, r) in retainers)
+        {
+            var empty = config.Emptying.Contains(id);
+            using (ImRaii.Disabled(plugin.Working))
+            {
+                if (ImGui.Checkbox($"{r.Name}###{id}", ref empty))
+                {
+                    if (empty)
+                        config.Emptying.Add(id);
+                    else
+                        config.Emptying.Remove(id);
+                    config.Save();
+                }
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled(r.UsedSlots < 0 ? "needs a new scan" : $"{r.UsedSlots} of {RetainerSnapshot.Capacity} slots used");
+        }
+
+        var emptying = retainers.Where(r => config.Emptying.Contains(r.Key)).Select(r => r.Value).ToList();
+        var keeping = retainers.Where(r => !config.Emptying.Contains(r.Key)).Select(r => r.Value).ToList();
+        var moving = emptying.Sum(r => Math.Max(0, r.UsedSlots));
+        var room = keeping.Sum(r => RetainerSnapshot.Capacity - Math.Max(0, r.UsedSlots));
+
+        ImGui.Spacing();
+        if (emptying.Count > 0)
+        {
+            if (moving > room)
+                ImGui.TextColored(ImGuiColors.DalamudYellow,
+                    $"{moving} stacks to move but only {room} free slots, so about {moving - room} won't fit. Sell or clear some first.");
+            else
+                ImGui.Text($"{moving} stacks to move, {room} free slots on the retainers you're keeping.");
+        }
+
+        var problem = retainers.Count == 0 || retainers.Values.Any(r => r.UsedSlots < 0) ? "Scan your retainers first."
+            : plugin.Working ? "Already working through your retainers."
+            : emptying.Count == 0 ? "Tick at least one retainer to empty."
+            : keeping.Count == 0 ? "Leave at least one retainer unticked."
+            : moving == 0 ? "Nothing stored on those retainers."
+            : Slots.FreeInBags() == 0 ? "Free up at least one bag slot."
+            : !plugin.CanStart ? "Open the retainer list at a summoning bell."
+            : null;
+
+        using (ImRaii.Disabled(problem is not null))
+        {
+            if (ImGui.Button("Move everything over"))
+                plugin.Condense();
+        }
+
+        if (problem is not null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(problem);
+        }
+
+        if (emptying.Count == 0)
+            return;
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextWrapped("Still on the retainers you're emptying, as of the last scan. Take listings, crystals, gil and worn gear off by hand.");
+        foreach (var r in emptying)
+        {
+            var left = new List<string>();
+            if (r.UsedSlots != 0)
+                left.Add(r.UsedSlots < 0 ? "items not counted yet" : $"{r.UsedSlots} stored stacks");
+            if (r.Listed is null)
+                left.Add("sell list not checked");
+            else if (r.Listed.Count > 0)
+                left.Add($"{r.Listed.Count} market listings");
+            if (r.Items.Any(i => i.ItemId < 20))
+                left.Add("crystals");
+            if (r.Gil > 0)
+                left.Add($"{r.Gil:N0} gil");
+            if (r.Wearing > 0)
+                left.Add($"{r.Wearing} pieces of worn gear");
+
+            if (left.Count == 0)
+                ImGui.TextColored(ImGuiColors.HealerGreen, $"{r.Name}: empty");
+            else
+                ImGui.BulletText($"{r.Name}: {string.Join(", ", left)}");
         }
     }
 

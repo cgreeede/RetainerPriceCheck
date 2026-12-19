@@ -31,18 +31,22 @@ public sealed unsafe class BellDriver
     public bool Running => walk is not null;
     public string? Status { get; private set; }
 
+    /// <summary>The last job ran to its end without a problem.</summary>
+    public bool LastOk { get; private set; }
+
     public bool CanStart => !Running && Plugin.Condition[ConditionFlag.OccupiedSummoningBell]
         && InventoryScanner.IsOpen("RetainerList");
 
+    /// <summary>Returns false if it couldn't start.</summary>
     /// <param name="retainers">Retainers worth visiting, or null for all of them.</param>
-    public void Start(IBellJob newJob, IReadOnlySet<ulong>? retainers = null)
+    public bool Start(IBellJob newJob, IReadOnlySet<ulong>? retainers = null)
     {
         if (!CanStart)
-            return;
+            return false;
 
         var manager = RetainerManager.Instance();
         if (manager == null || !manager->IsReady)
-            return;
+            return false;
 
         var rows = new List<int>();
         for (var i = 0; i < manager->GetRetainerCount(); i++)
@@ -56,7 +60,7 @@ public sealed unsafe class BellDriver
         if (rows.Count == 0)
         {
             Status = "No available retainers to visit.";
-            return;
+            return false;
         }
 
         var sheet = Plugin.DataManager.GetExcelSheet<Addon>();
@@ -65,12 +69,14 @@ public sealed unsafe class BellDriver
         if (taskText.Length < 3 || quitText.Length < 2)
         {
             Status = "Couldn't read the retainer menu's text.";
-            return;
+            return false;
         }
 
         job = newJob;
         walk = new RetainerWalk(rows, DateTime.UtcNow);
         Status = null;
+        LastOk = false;
+        return true;
     }
 
     public void Cancel() => Stop("Stopped. You may need to close the retainer's menu.");
@@ -78,7 +84,11 @@ public sealed unsafe class BellDriver
     private void Stop(string? problem)
     {
         if (walk is { } ended && job is { } done)
+        {
             Status = done.Report(problem, ended.Position - ended.Skipped);
+            LastOk = problem is null;
+        }
+
         walk = null;
         job = null;
     }

@@ -3,9 +3,9 @@
     "Author": "cgreeede",
     "Name": "Retainer Price Check",
     "InternalName": "RetainerPriceCheck",
-    "AssemblyVersion": "1.3.0.0",
+    "AssemblyVersion": "1.4.0.0",
     "Punchline": "Suggests market board prices for everything you and your retainers can sell.",
-    "Description": "Lists the sellable items in your bags and on your retainers, looks them up on Universalis for your home world, and suggests a price from recent sales and current listings. At a summoning bell it can also withdraw items from your retainers, and list items you pick on the market board at the suggested price.",
+    "Description": "Lists the sellable items in your bags and on your retainers, looks them up on Universalis for your home world, and suggests a price from recent sales and current listings. At a summoning bell it can also withdraw items from your retainers, list items you pick on the market board at the suggested price, and move everything from some retainers onto others.",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "Tags": [
@@ -18,10 +18,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797694055,
+    "LastUpdate": 1797694277,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
-    "Changelog": "Added the List for sale tab: tick items and the plugin puts them on the market board at the suggested price."
+    "Changelog": "Added the Condense tab: empty some retainers onto the others, with a checklist of what's left to take off by hand. Scan your retainers once after updating."
   }
 ]

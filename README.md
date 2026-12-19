@@ -46,6 +46,16 @@ listed on the market and crystals are left alone.
 It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. It reads the price back
 before confirming and checks the listing afterwards, and stops at the first mismatch.
 
+## Empty retainers you might stop paying for
+
+1. Scan your retainers.
+2. In the **Condense** tab, tick the retainers to empty. The tab shows whether everything fits on the others.
+3. With the retainer list open at a bell, press **Move everything over**. It carries items over in your bags, in as
+   many trips as needed, and leaves what you were already carrying alone.
+4. Take market listings, crystals, gil and worn gear off by hand. The tab lists what is left on each retainer.
+
+Don't sort your bags while it runs. It tells its items from yours by bag slot.
+
 ## Automatic checks
 
 - Prices are checked again every 30 minutes while you play, even with the window closed.
