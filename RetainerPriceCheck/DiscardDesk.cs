@@ -49,8 +49,15 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
         return ok;
     }
 
-    /// <summary>Drops spaces and line breaks, since the game wraps long names onto a second line.</summary>
-    private static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+    /// <summary>
+    /// Drops spaces, line breaks and hyphens, and evens out quote marks. The game wraps long names onto a
+    /// second line, and a word split there gets a hyphen.
+    /// </summary>
+    private static string Squash(string text)
+        => string.Concat(text
+            .Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '\u00AD' or '\u2010' or '\u2011')
+                && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format)
+            .Select(c => c switch { '\u2018' or '\u2019' => '\'', '\u201C' or '\u201D' => '"', _ => c }));
 
     /// <summary>The longest fixed piece of the question, such as "Discard" or "wirklich wegwerfen?".</summary>
     private static string FixedText(Addon row)

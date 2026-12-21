@@ -381,19 +381,19 @@ public sealed class MainWindow : Window
             ImGui.TextWrapped(discardStatus);
 
         var sheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>();
-        var candidates = new List<(Stack Stack, string Name, string Where, bool Gear)>();
+        var candidates = new List<(Stack Stack, string Name, string Where, bool Gear, bool Collectable)>();
         foreach (var stack in Slots.Read(CondenseSteps.Carried))
         {
             if (sheet.TryGetRow(stack.ItemId, out var item) && DiscardDesk.IsWorthless(Slots.Get(stack), item))
                 candidates.Add((stack, item.Name.ToString(), InventoryScanner.Bags.Contains((FFXIVClientStructs.FFXIV.Client.Game.InventoryType)stack.Container)
-                    ? "Bags" : "Armoury", item.EquipSlotCategory.RowId != 0));
+                    ? "Bags" : "Armoury", item.EquipSlotCategory.RowId != 0, Slots.Get(stack)->IsCollectable()));
         }
 
         candidates = candidates.OrderBy(c => c.Gear).ThenBy(c => c.Name).ToList();
         discardTicked.IntersectWith(candidates.Select(c => c.Stack));
 
-        if (ImGui.Button("Tick all except gear"))
-            discardTicked.UnionWith(candidates.Where(c => !c.Gear).Select(c => c.Stack));
+        if (ImGui.Button("Tick all except gear and collectables"))
+            discardTicked.UnionWith(candidates.Where(c => !c.Gear && !c.Collectable).Select(c => c.Stack));
         ImGui.SameLine();
         if (ImGui.Button("Untick all"))
             discardTicked.Clear();
@@ -471,7 +471,9 @@ public sealed class MainWindow : Window
             Cell(c.Where);
             Cell(c.Stack.Quantity.ToString("N0"));
             ImGui.TableNextColumn();
-            if (c.Gear)
+            if (c.Collectable)
+                ImGui.TextColored(ImGuiColors.DalamudOrange, "Collectable: can be turned in");
+            else if (c.Gear)
                 ImGui.TextColored(ImGuiColors.DalamudOrange, "Gear: check glamour first");
         }
     }

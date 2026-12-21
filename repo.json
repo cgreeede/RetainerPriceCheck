@@ -3,7 +3,7 @@
     "Author": "cgreeede",
     "Name": "Retainer Price Check",
     "InternalName": "RetainerPriceCheck",
-    "AssemblyVersion": "1.8.4.0",
+    "AssemblyVersion": "1.8.5.0",
     "Punchline": "Suggests market board prices for everything you and your retainers can sell.",
     "Description": "Lists the sellable items in your bags and on your retainers, looks them up on Universalis for your home world, and suggests a price from recent sales and current listings. At a summoning bell it can also withdraw items from your retainers, list items you pick on the market board at the suggested price, update the prices of items already listed, sell items you pick to an NPC, and move everything from some retainers onto others.",
     "ApplicableVersion": "any",
@@ -18,10 +18,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797889456,
+    "LastUpdate": 1797889766,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
-    "Changelog": "Discard now recognises long item names that the game splits over two lines."
+    "Changelog": "Discard handles long names the game splits with a hyphen, and marks collectables that can still be turned in."
   }
 ]
