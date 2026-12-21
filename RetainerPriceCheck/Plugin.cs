@@ -42,6 +42,7 @@ public sealed class Plugin : IDalamudPlugin
     private HashSet<string> myRetainers = [];
     private Condenser? condenser;
     private Discarder? discarder;
+    private bool discardReported;
 
     // Listings already announced, so each one is only mentioned once per asking price.
     private readonly HashSet<(string, uint, bool, long)> announced = [];
@@ -155,13 +156,35 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity, Config.MinListingTotal), fromBags), visit);
     }
 
+    /// <summary>Why discarding can't start right now, or null if it can. The game refuses while you're busy.</summary>
+    public string? DiscardBlocked()
+    {
+        if (Working)
+            return "Already busy.";
+        if (Condition[ConditionFlag.OccupiedSummoningBell])
+            return "Step away from the summoning bell first. The game won't discard while you're using it.";
+        if (Condition[ConditionFlag.InCombat])
+            return "Not while in combat.";
+        ConditionFlag[] busy =
+        [
+            ConditionFlag.Occupied, ConditionFlag.Occupied30, ConditionFlag.Occupied33, ConditionFlag.Occupied38,
+            ConditionFlag.Occupied39, ConditionFlag.OccupiedInEvent, ConditionFlag.OccupiedInQuestEvent,
+            ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene, ConditionFlag.WatchingCutscene78,
+            ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51, ConditionFlag.Crafting, ConditionFlag.PreparingToCraft,
+            ConditionFlag.ExecutingCraftingAction, ConditionFlag.Gathering, ConditionFlag.Mounted, ConditionFlag.BoundByDuty,
+        ];
+        return busy.Any(f => Condition[f]) ? "Not while busy. Close other windows, dismount, and leave any duty first." : null;
+    }
+
     /// <summary>Discards exactly the approved stacks from your bags and armoury. Doesn't need a bell.</summary>
     public void Discard(IReadOnlyList<Stack> approved)
     {
-        if (Working || approved.Count == 0)
+        if (DiscardBlocked() is not null || approved.Count == 0)
             return;
         condenser = null;
         discarder = new Discarder(new DiscardDesk(), approved);
+        discardReported = false;
+        Log.Information("Discard: starting with {Count} stacks", approved.Count);
     }
 
     /// <summary>Has retainers sell approved items to an NPC.</summary>
@@ -213,7 +236,19 @@ public sealed class Plugin : IDalamudPlugin
     {
         Bell.Tick();
         condenser?.Tick(DateTime.UtcNow);
-        discarder?.Tick(DateTime.UtcNow);
+        if (discarder is { } d)
+        {
+            d.Tick(DateTime.UtcNow);
+            if (!discardReported && (d.Finished || d.Fault is not null))
+            {
+                discardReported = true;
+                Log.Information("Discard: {Report}", d.Report());
+                if (d.Fault is null)
+                    Chat.Print(d.Report(), "Price Check");
+                else
+                    Chat.PrintError(d.Report(), "Price Check");
+            }
+        }
 
         if (DateTime.UtcNow < nextScan)
             return;

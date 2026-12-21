@@ -377,6 +377,8 @@ public sealed class MainWindow : Window
             + "Nothing starts ticked, so only what you tick is discarded. To clear such items off your retainers, withdraw them first "
             + "(Withdraw, \"Can't go on the market\").");
         ImGui.TextColored(ImGuiColors.DalamudYellow, "Discarded items are gone for good.");
+        if (plugin.Status is { } discardStatus)
+            ImGui.TextWrapped(discardStatus);
 
         var sheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>();
         var candidates = new List<(Stack Stack, string Name, string Where, bool Gear)>();
@@ -397,7 +399,7 @@ public sealed class MainWindow : Window
             discardTicked.Clear();
         ImGui.SameLine();
 
-        var problem = plugin.Working ? "Already busy."
+        var problem = plugin.DiscardBlocked() is { } blocked ? blocked
             : candidates.Count == 0 ? "Nothing to discard."
             : discardTicked.Count == 0 ? "Tick at least one item."
             : null;
@@ -424,7 +426,9 @@ public sealed class MainWindow : Window
             {
                 ImGui.Text(confirmText);
                 ImGui.TextColored(ImGuiColors.DalamudRed, "This can't be undone.");
-                if (ImGui.Button("Discard them"))
+                if (plugin.DiscardBlocked() is { } stillBlocked)
+                    ImGui.TextColored(ImGuiColors.DalamudYellow, stillBlocked);
+                if (plugin.DiscardBlocked() is null && ImGui.Button("Discard them"))
                 {
                     plugin.Discard(discardToConfirm);
                     discardTicked.Clear();

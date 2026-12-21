@@ -89,7 +89,7 @@ public sealed class Discarder(IDiscardDesk desk, IReadOnlyList<Stack> approved)
                 }
                 else if (late)
                 {
-                    Fault = "The game didn't ask to confirm the discard. You may need to stand still and out of combat.";
+                    Fault = "The game didn't ask to confirm the discard. Step away from the summoning bell and close other windows, then try again.";
                 }
 
                 return;

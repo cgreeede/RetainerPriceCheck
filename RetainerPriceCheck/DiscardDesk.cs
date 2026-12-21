@@ -13,6 +13,7 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
 
     public void Request(Stack stack)
     {
+        Plugin.Log.Information("Discard: asking about {Stack}", stack);
         var slot = Slots.Get(stack);
         var agent = AgentInventoryContext.Instance();
         if (slot != null && agent != null)
@@ -24,6 +25,9 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
     public bool PromptIsFor(Stack stack)
     {
         var agent = AgentInventoryContext.Instance();
+        if (agent != null)
+            Plugin.Log.Information("Discard: question shown for item {Item} x{Quantity}, dialog {Dialog}",
+                agent->DiscardDummyItem.GetBaseItemId(), agent->DiscardDummyItem.GetQuantity(), agent->DialogType);
         return agent != null && agent->DialogType == DiscardDialog
             && agent->DiscardDummyItem.GetBaseItemId() == stack.ItemId
             && agent->DiscardDummyItem.IsHighQuality() == stack.Hq

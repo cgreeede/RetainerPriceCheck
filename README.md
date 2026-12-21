@@ -88,6 +88,8 @@ Under **Actions > Discard**: items in your bags and armoury chest that can't go 
 buy. Nothing starts ticked. Each discard goes through the game's own question, and it stops if that question names a
 different item. Discarded items are gone for good.
 
+The game won't discard while you're at a summoning bell, in combat, mounted or in a duty, so step away first.
+
 ## Automatic checks
 
 - Prices are checked again every 30 minutes while you play, even with the window closed.
