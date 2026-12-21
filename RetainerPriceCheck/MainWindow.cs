@@ -420,7 +420,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private sealed record Offer(uint ItemId, bool Hq, string Name, int Quantity, long Price, double PerDay, string Reason);
+    private sealed record Offer(uint ItemId, bool Hq, string Name, int Quantity, long Price, double PerDay, string Reason, string Where);
 
     private void DrawListing()
     {
@@ -459,7 +459,8 @@ public sealed class MainWindow : Window
             .Where(r => r.Suggestion!.Price * Math.Min(r.Quantity, config.MaxListingQuantity) >= config.MinListingTotal)
             .GroupBy(r => (r.ItemId, r.Hq))
             .Select(g => new Offer(g.Key.ItemId, g.Key.Hq, g.First().Name, g.Sum(r => r.Quantity),
-                g.First().Suggestion!.Price, g.First().Suggestion!.UnitsPerDay, g.First().Suggestion!.Reason))
+                g.First().Suggestion!.Price, g.First().Suggestion!.UnitsPerDay, g.First().Suggestion!.Reason,
+                string.Join(", ", g.Select(r => r.Location).Distinct())))
             .OrderByDescending(o => o.Price * o.Quantity)
             .ToList();
         var chosen = offers.Where(o => ticked.Contains((o.ItemId, o.Hq))).ToList();
@@ -513,17 +514,36 @@ public sealed class MainWindow : Window
             }
         }
 
-        using var table = ImRaii.Table("offers", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
+        using var table = ImRaii.Table("offers", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV
+            | ImGuiTableFlags.Sortable | ImGuiTableFlags.SortTristate | ImGuiTableFlags.Resizable);
         if (!table.Success)
             return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 55 * scale);
-        ImGui.TableSetupColumn("Price each", ImGuiTableColumnFlags.WidthFixed, 90 * scale);
-        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 100 * scale);
-        ImGui.TableSetupColumn("Sold/day", ImGuiTableColumnFlags.WidthFixed, 70 * scale);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3, 0);
+        ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 1.5f, 1);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 55 * scale, 2);
+        ImGui.TableSetupColumn("Price each", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 90 * scale, 3);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.DefaultSort
+            | ImGuiTableColumnFlags.PreferSortDescending, 100 * scale, 4);
+        ImGui.TableSetupColumn("Sold/day", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 70 * scale, 5);
         ImGui.TableHeadersRow();
+
+        var specs = ImGui.TableGetSortSpecs();
+        if (specs.SpecsCount > 0)
+        {
+            var descending = specs.Specs.SortDirection == ImGuiSortDirection.Descending;
+            Func<Offer, IComparable> key = specs.Specs.ColumnUserID switch
+            {
+                1 => o => o.Where,
+                2 => o => o.Quantity,
+                3 => o => o.Price,
+                4 => o => o.Price * o.Quantity,
+                5 => o => o.PerDay,
+                _ => o => o.Name,
+            };
+            offers = (descending ? offers.OrderByDescending(key) : offers.OrderBy(key)).ThenBy(o => o.Name).ThenBy(o => o.Hq).ToList();
+        }
 
         foreach (var offer in offers)
         {
@@ -541,6 +561,7 @@ public sealed class MainWindow : Window
 
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(offer.Reason);
+            Cell(offer.Where);
             Cell(offer.Quantity.ToString("N0"));
             Cell(Gil(offer.Price));
             Cell(Gil(offer.Price * offer.Quantity));
