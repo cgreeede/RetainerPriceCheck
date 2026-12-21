@@ -43,11 +43,14 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
         var name = names.Length > 0 ? names[0] : "";
         discardText ??= FixedText(Plugin.DataManager.GetExcelSheet<Addon>().GetRow(DiscardQuestion));
         var ok = name.Length > 0 && discardText.Length > 0
-            && names.Any(n => n.Length > 0 && shown.Contains(n, StringComparison.OrdinalIgnoreCase))
-            && shown.Contains(discardText, StringComparison.OrdinalIgnoreCase);
+            && names.Any(n => n.Length > 0 && Squash(shown).Contains(Squash(n), StringComparison.OrdinalIgnoreCase))
+            && Squash(shown).Contains(Squash(discardText), StringComparison.OrdinalIgnoreCase);
         Plugin.Log.Information("Discard: question \"{Shown}\" for {Name}: {Ok}", shown, name, ok ? "matches" : "doesn't match");
         return ok;
     }
+
+    /// <summary>Drops spaces and line breaks, since the game wraps long names onto a second line.</summary>
+    private static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
 
     /// <summary>The longest fixed piece of the question, such as "Discard" or "wirklich wegwerfen?".</summary>
     private static string FixedText(Addon row)
