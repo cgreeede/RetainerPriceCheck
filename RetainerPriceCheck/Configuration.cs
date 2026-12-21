@@ -43,6 +43,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool NpcFromRetainers = true;
     public bool NpcFromBags;
 
+    /// <summary>Smallest total (price times quantity) worth having on the market.</summary>
+    public int MinListingTotal = 1000;
+
+    /// <summary>When updating prices, take listings worth less than the minimum off the market.</summary>
+    public bool RemoveSmallListings = true;
+
     /// <summary>When updating prices, also raise ones that are too low.</summary>
     public bool RaisePrices;
 

@@ -8,13 +8,15 @@ using Lumina.Excel.Sheets;
 
 namespace RetainerPriceCheck;
 
-/// <summary>Drives "Adjust Price" in the game's own sell list.</summary>
+/// <summary>Drives "Adjust Price" and "Return to Retainer" in the game's own sell list.</summary>
 public sealed unsafe class RepriceDesk : IRepriceDesk
 {
     private const uint AdjustPriceText = 959;
+    private const uint ReturnText = 958;
     private const int FirstMenuEntry = 8;
 
     private readonly string adjustPrice = Plugin.DataManager.GetExcelSheet<Addon>().GetRow(AdjustPriceText).Text.ExtractText().Trim();
+    private readonly string returnToRetainer = Plugin.DataManager.GetExcelSheet<Addon>().GetRow(ReturnText).Text.ExtractText().Trim();
 
     public bool MenuOpen => InventoryScanner.IsOpen("ContextMenu");
     public bool DialogOpen => SellDesk.Dialog() != null;
@@ -53,10 +55,14 @@ public sealed unsafe class RepriceDesk : IRepriceDesk
 
     public void OpenMenu(MarketEntry entry) => Fire("RetainerSellList", 0, entry.Row, 1);
 
-    public bool ChooseAdjustPrice()
+    public bool ChooseAdjustPrice() => Choose(adjustPrice);
+
+    public bool ChooseReturn() => Choose(returnToRetainer);
+
+    private bool Choose(string text)
     {
         var menu = Window("ContextMenu");
-        if (menu == null || adjustPrice.Length == 0 || menu->AtkValuesCount <= FirstMenuEntry)
+        if (menu == null || text.Length == 0 || menu->AtkValuesCount <= FirstMenuEntry)
             return false;
 
         var count = Math.Min((int)menu->AtkValues[0].UInt, menu->AtkValuesCount - FirstMenuEntry);
@@ -67,7 +73,7 @@ public sealed unsafe class RepriceDesk : IRepriceDesk
                 || value.String.Value == null)
                 continue;
 
-            if (MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue.Trim() != adjustPrice)
+            if (MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue.Trim() != text)
                 continue;
 
             Fire("ContextMenu", 0, i, 0, 0, 0);

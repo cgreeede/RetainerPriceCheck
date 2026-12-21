@@ -144,7 +144,7 @@ public sealed class Plugin : IDalamudPlugin
             .Select(s => s.Key).ToHashSet();
 
         var desk = new SellDesk(fromBags ? InventoryScanner.Bags : InventoryScanner.RetainerPages);
-        Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity), fromBags), visit);
+        Bell.Start(new ListJob(new Lister(desk, prices, Config.MaxListingQuantity, Config.MinListingTotal), fromBags), visit);
     }
 
     /// <summary>Has retainers sell approved items to an NPC.</summary>
@@ -170,10 +170,10 @@ public sealed class Plugin : IDalamudPlugin
         => DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var item) ? VendorPrice(item, hq) : 0;
 
     /// <summary>Changes approved listings to exactly the approved prices.</summary>
-    public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice), long> targets)
+    public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice, int Quantity), long> targets)
     {
         condenser = null;
-        var holders = Listed.Where(r => targets.ContainsKey((r.ItemId, r.Hq, r.MyPrice))).Select(r => r.Location).ToHashSet();
+        var holders = Listed.Where(r => targets.ContainsKey((r.ItemId, r.Hq, r.MyPrice, r.Quantity))).Select(r => r.Location).ToHashSet();
         var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => holders.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
         Bell.Start(new RepriceJob(new Repricer(new RepriceDesk(), targets)), visit);
     }

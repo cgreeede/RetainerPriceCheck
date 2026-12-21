@@ -20,6 +20,9 @@ public interface IRepriceDesk
 
     /// <summary>Returns false if the menu has no "Adjust Price", as with items on a mannequin.</summary>
     bool ChooseAdjustPrice();
+
+    /// <summary>Picks "Return to Retainer". Returns false if the menu doesn't have it.</summary>
+    bool ChooseReturn();
     void CloseMenu();
     bool DialogOpen { get; }
     long DialogPrice { get; }
@@ -32,18 +35,20 @@ public interface IRepriceDesk
 /// Changes approved listings to approved prices. Before touching the price it checks that the window
 /// shows the listing's current price, then reads the new price back, then checks the result.
 /// </summary>
-/// <param name="targets">New price by item, quality and current price.</param>
-public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice), long> targets)
+/// <param name="targets">New price by item, quality, current price and quantity. 0 takes the listing off the
+/// market and returns it to the retainer's inventory.</param>
+public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice, int Quantity), long> targets)
 {
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Between = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(5);
 
-    private enum State { Idle, OpeningMenu, OpeningDialog, Filled, Confirming }
+    private enum State { Idle, OpeningMenu, OpeningDialog, Filled, Confirming, Removing }
 
     private readonly HashSet<int> skip = [];
     private State state;
     private MarketEntry current;
+    private HashSet<int> slotsBefore = [];
     private long target;
     private int refusedInARow;
     private DateTime stateAt;
@@ -51,6 +56,7 @@ public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId
     private DateTime? finishedAt;
 
     public int Changed { get; private set; }
+    public int Removed { get; private set; }
     public int Refused { get; private set; }
 
     /// <summary>Set when something didn't match. Nothing more happens after that.</summary>
@@ -95,7 +101,8 @@ public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId
                 }
 
                 current = next;
-                target = targets[(next.ItemId, next.Hq, next.Price)];
+                target = targets[(next.ItemId, next.Hq, next.Price, next.Quantity)];
+                slotsBefore = desk.Entries().Select(e => e.Slot).ToHashSet();
                 desk.OpenMenu(next);
                 Enter(State.OpeningMenu);
                 break;
@@ -103,9 +110,9 @@ public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId
             case State.OpeningMenu:
                 if (desk.MenuOpen)
                 {
-                    if (desk.ChooseAdjustPrice())
+                    if (target == 0 ? desk.ChooseReturn() : desk.ChooseAdjustPrice())
                     {
-                        Enter(State.OpeningDialog);
+                        Enter(target == 0 ? State.Removing : State.OpeningDialog);
                     }
                     else
                     {
@@ -156,6 +163,29 @@ public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId
 
                 break;
 
+            case State.Removing:
+                var slotsNow = desk.Entries().Select(e => e.Slot).ToHashSet();
+                if (slotsBefore.Any(s => s != current.Slot && !slotsNow.Contains(s)))
+                {
+                    Fault = "A different listing was taken off the market than intended. It's in that retainer's inventory.";
+                }
+                else if (!desk.Entries().Any(e => e.Slot == current.Slot && e.ItemId == current.ItemId))
+                {
+                    Removed++;
+                    refusedInARow = 0;
+                    skip.Add(current.Slot);
+                    Enter(State.Idle);
+                }
+                else if (late)
+                {
+                    // Usually the retainer's inventory is full. The listing stays where it was.
+                    if (desk.MenuOpen)
+                        desk.CloseMenu();
+                    Refuse();
+                }
+
+                break;
+
             case State.Confirming:
                 if (desk.Entries().Any(e => e.Slot == current.Slot && e.ItemId == current.ItemId && e.Price == target))
                 {
@@ -196,8 +226,8 @@ public sealed class Repricer(IRepriceDesk desk, IReadOnlyDictionary<(uint ItemId
     {
         foreach (var entry in desk.Entries())
         {
-            if (!skip.Contains(entry.Slot) && targets.TryGetValue((entry.ItemId, entry.Hq, entry.Price), out var price)
-                && price is > 0 and <= Lister.MaxPrice && price != entry.Price)
+            if (!skip.Contains(entry.Slot) && targets.TryGetValue((entry.ItemId, entry.Hq, entry.Price, entry.Quantity), out var price)
+                && (price == 0 || (price <= Lister.MaxPrice && price != entry.Price)))
                 return entry;
         }
 

@@ -130,7 +130,7 @@ public sealed class RepriceJob(Repricer repricer) : IBellJob
     public uint MenuText => 2380; // Sell items in your inventory on the market.
     public string[] Windows => ["RetainerSellList", "RetainerSell"];
     public string Verb => "Updating prices on";
-    public int Progress => repricer.Changed + repricer.Refused;
+    public int Progress => repricer.Changed + repricer.Removed + repricer.Refused;
     public bool EndEarly => false;
     public string? Fault => repricer.Fault;
 
@@ -140,9 +140,9 @@ public sealed class RepriceJob(Repricer repricer) : IBellJob
 
     public string Report(string? problem, int visited)
     {
-        var text = $"Updated {repricer.Changed} prices. {problem}".TrimEnd();
+        var text = $"Updated {repricer.Changed} prices and took {repricer.Removed} listings off the market. {problem}".TrimEnd();
         if (repricer.Refused > 0)
-            text += $" {repricer.Refused} couldn't be changed.";
+            text += $" {repricer.Refused} couldn't be changed. If any were being taken off, that retainer's inventory may be full.";
         return text;
     }
 }

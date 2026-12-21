@@ -43,7 +43,8 @@ listed on the market and crystals are left alone.
    **Show uncertain prices**.
 4. With the retainer list open at a bell, press **List ticked items**, check the total, and confirm.
 
-It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. It reads the price back
+It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. Listings worth less than
+1,000 gil in total (price times quantity) are skipped; change that under Settings. It reads the price back
 before confirming and checks the listing afterwards, and stops at the first mismatch.
 
 ## Sell items to an NPC
@@ -63,6 +64,9 @@ is skipped.
 2. The **Update prices** tab shows each price that should change, old and new. Untick any you want to leave.
    Cuts of more than half start unticked. Raising prices is off unless you turn it on.
 3. With the retainer list open at a bell, press **Update ticked prices** and confirm.
+
+Listings worth less than 1,000 gil in total, or that would drop under it, are taken off the market and go back
+to that retainer's inventory. Turn that off with **Take listings under 1,000 gil off the market**.
 
 It checks that the right listing opened, reads the new price back before confirming, and checks the result. It stops
 at the first mismatch. Items marked "Hold for now" or "Sell to NPC" are left alone.

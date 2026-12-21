@@ -29,8 +29,8 @@ public sealed class MainWindow : Window
     private Dictionary<(uint ItemId, bool Hq), long> npcToConfirm = [];
 
     // Price changes start ticked unless they cut a price by more than half. This holds the ones you flipped.
-    private readonly HashSet<(uint ItemId, bool Hq, long OldPrice)> flipped = [];
-    private Dictionary<(uint ItemId, bool Hq, long OldPrice), long> changesToConfirm = [];
+    private readonly HashSet<(uint ItemId, bool Hq, long OldPrice, int Quantity)> flipped = [];
+    private Dictionary<(uint ItemId, bool Hq, long OldPrice, int Quantity), long> changesToConfirm = [];
     private bool jumpToSettings;
     private string? copied;
     private DateTime copiedAt;
@@ -427,7 +427,8 @@ public sealed class MainWindow : Window
         var config = plugin.Config;
         var scale = ImGuiHelpers.GlobalScale;
         ImGui.TextWrapped("Tick what you want on the market board. Items are listed at the price shown here, most valuable first, "
-            + "up to 20 per retainer. If the game shows a different price at any point, it stops.");
+            + $"up to 20 per retainer. Listings worth less than {config.MinListingTotal:N0} gil in total are skipped. "
+            + "If the game shows a different price at any point, it stops.");
 
         using (ImRaii.Disabled(plugin.Working))
         {
@@ -455,6 +456,7 @@ public sealed class MainWindow : Window
             .Where(r => r.ItemId >= 20 && r.Location == Plugin.BagsName == config.ListFromBags)
             .Where(r => r is { Suggestion: { Advice: Advice.Sell, Price: > 0 and <= Lister.MaxPrice } s, Market: { } m }
                 && (showUncertain || Pricing.IsReliable(s, m, now)))
+            .Where(r => r.Suggestion!.Price * Math.Min(r.Quantity, config.MaxListingQuantity) >= config.MinListingTotal)
             .GroupBy(r => (r.ItemId, r.Hq))
             .Select(g => new Offer(g.Key.ItemId, g.Key.Hq, g.First().Name, g.Sum(r => r.Quantity),
                 g.First().Suggestion!.Price, g.First().Suggestion!.UnitsPerDay, g.First().Suggestion!.Reason))
@@ -691,12 +693,17 @@ public sealed class MainWindow : Window
     {
         var config = plugin.Config;
         var scale = ImGuiHelpers.GlobalScale;
-        ImGui.TextWrapped("Changes items you already have listed to the suggested price. Untick anything you want to leave alone. "
-            + "Cuts of more than half start unticked so you can check them first.");
+        var min = config.MinListingTotal;
+        ImGui.TextWrapped("Changes items you already have listed to the suggested price, and takes listings worth less than "
+            + $"{min:N0} gil in total off the market, back into that retainer's inventory. Untick anything you want to leave "
+            + "alone. Cuts of more than half start unticked so you can check them first.");
 
         using (ImRaii.Disabled(plugin.Working))
         {
             if (ImGui.Checkbox("Also raise prices that are too low", ref config.RaisePrices))
+                config.Save();
+            ImGui.SameLine();
+            if (ImGui.Checkbox($"Take listings under {min:N0} gil off the market", ref config.RemoveSmallListings))
                 config.Save();
         }
 
@@ -705,33 +712,42 @@ public sealed class MainWindow : Window
 
         var now = DateTimeOffset.UtcNow;
         var changes = plugin.Listed
-            .Where(r => r is { Suggestion: { } s, Market: { } m } && (showUncertain || Pricing.IsReliable(s, m, now)))
-            .Select(r => (Row: r, New: Pricing.NewPrice(r.MyPrice, r.Suggestion!, config.RaisePrices)))
-            .Where(c => c.New is <= Lister.MaxPrice)
-            .GroupBy(c => (c.Row.ItemId, c.Row.Hq, c.Row.MyPrice))
+            .Where(r => r.MyPrice > 0)
+            .Select(r => (Row: r, New: Target(r)))
+            .Where(c => c.New is not null)
+            .GroupBy(c => (c.Row.ItemId, c.Row.Hq, c.Row.MyPrice, c.Row.Quantity))
             .Select(g => (g.Key, First: g.First().Row, New: g.First().New!.Value, Count: g.Count(),
                 Where: string.Join(", ", g.Select(c => c.Row.Location).Distinct())))
-            .OrderBy(c => c.First.Name)
+            .OrderBy(c => c.New == 0 ? 0 : 1).ThenBy(c => c.First.Name)
             .ToList();
 
-        bool IsOn((uint, bool, long OldPrice) key, long price) => (price * 2 >= key.OldPrice) != flipped.Contains(key);
+        bool IsOn((uint, bool, long OldPrice, int) key, long price)
+            => (price == 0 || price * 2 >= key.OldPrice) != flipped.Contains(key);
         var chosen = changes.Where(c => IsOn(c.Key, c.New)).ToList();
+        var removing = chosen.Where(c => c.New == 0).Sum(c => c.Count);
+        var repricing = chosen.Where(c => c.New != 0).Sum(c => c.Count);
 
         var problem = plugin.Listed.Count == 0 ? "Scan your retainers first."
             : plugin.Working ? "Already working through your retainers."
             : plugin.Market.Busy ? "Waiting for prices."
-            : changes.Count == 0 ? "No prices need changing."
+            : changes.Count == 0 ? "Nothing needs changing."
             : chosen.Count == 0 ? "Tick at least one item."
             : !plugin.CanStart ? "Open the retainer list at a summoning bell."
             : null;
 
         using (ImRaii.Disabled(problem is not null))
         {
-            if (ImGui.Button("Update ticked prices..."))
+            if (ImGui.Button("Apply ticked changes..."))
             {
-                // Fixed now, so each price changes to exactly what was on screen.
+                // Fixed now, so each listing changes to exactly what was on screen.
                 changesToConfirm = chosen.ToDictionary(c => c.Key, c => c.New);
-                confirmText = $"Change the price of {chosen.Sum(c => c.Count)} listings?";
+                var parts = new List<string>();
+                if (repricing > 0)
+                    parts.Add($"change the price of {repricing} listings");
+                if (removing > 0)
+                    parts.Add($"take {removing} listings off the market");
+                var sentence = string.Join(" and ", parts);
+                confirmText = $"{char.ToUpper(sentence[0])}{sentence[1..]}?";
                 ImGui.OpenPopup("confirmprices");
             }
         }
@@ -747,7 +763,7 @@ public sealed class MainWindow : Window
             if (popup.Success)
             {
                 ImGui.Text(confirmText);
-                if (ImGui.Button("Update them"))
+                if (ImGui.Button("Apply"))
                 {
                     plugin.UpdatePrices(changesToConfirm);
                     flipped.Clear();
@@ -760,15 +776,16 @@ public sealed class MainWindow : Window
             }
         }
 
-        using var table = ImRaii.Table("changes", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
+        using var table = ImRaii.Table("changes", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
         if (!table.Success)
             return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3);
         ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 1.5f);
-        ImGui.TableSetupColumn("Price now", ImGuiTableColumnFlags.WidthFixed, 90 * scale);
-        ImGui.TableSetupColumn("New price", ImGuiTableColumnFlags.WidthFixed, 90 * scale);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 45 * scale);
+        ImGui.TableSetupColumn("Price now", ImGuiTableColumnFlags.WidthFixed, 85 * scale);
+        ImGui.TableSetupColumn("New price", ImGuiTableColumnFlags.WidthFixed, 85 * scale);
         ImGui.TableSetupColumn("Change", ImGuiTableColumnFlags.WidthFixed, 65 * scale);
         ImGui.TableHeadersRow();
 
@@ -780,16 +797,42 @@ public sealed class MainWindow : Window
             ImGui.TableNextColumn();
             if (ImGui.Checkbox($"{name}{(change.Count > 1 ? $" x{change.Count} listings" : "")}###{change.Key}", ref on) && !flipped.Remove(change.Key))
                 flipped.Add(change.Key);
-            if (ImGui.IsItemHovered())
-                DrawTooltip(change.First, change.First.Suggestion!, change.First.Market!);
+            if (ImGui.IsItemHovered() && change.First is { Suggestion: { } s, Market: { } m })
+                DrawTooltip(change.First, s, m);
 
             Cell(change.Where);
+            Cell(change.Key.Quantity.ToString("N0"));
             Cell(Gil(change.Key.MyPrice));
-            Cell(Gil(change.New));
+            ImGui.TableNextColumn();
+            if (change.New == 0)
+            {
+                ImGui.TextColored(ImGuiColors.DalamudOrange, "Take off");
+                ImGui.TableNextColumn();
+                ImGui.TextDisabled("-");
+                continue;
+            }
+
+            ImGui.Text(Gil(change.New));
             var percent = (change.New - change.Key.MyPrice) * 100.0 / change.Key.MyPrice;
             ImGui.TableNextColumn();
             ImGui.TextColored(percent < -50 ? ImGuiColors.DalamudRed : percent < 0 ? ImGuiColors.DalamudYellow : ImGuiColors.HealerGreen,
                 $"{percent:+0;-0;0}%");
+        }
+
+        // 0 means take it off the market; null leaves it alone.
+        long? Target(Row r)
+        {
+            var remove = config.RemoveSmallListings ? 0L : (long?)null;
+            if (r.MyPrice * r.Quantity < min)
+                return remove;
+
+            if (r is not { Suggestion: { } s, Market: { } m } || !(showUncertain || Pricing.IsReliable(s, m, now)))
+                return null;
+
+            var price = Pricing.NewPrice(r.MyPrice, s, config.RaisePrices);
+            if (price is null or > Lister.MaxPrice)
+                return null;
+            return price * r.Quantity < min ? remove : price;
         }
     }
 
@@ -923,6 +966,8 @@ public sealed class MainWindow : Window
         changed |= ImGui.Checkbox("Tell me in chat when I'm undercut", ref config.NotifyUndercut);
         changed |= ImGui.Checkbox("Open this window at the summoning bell", ref config.OpenAtBell);
         changed |= ImGui.Checkbox("Scan all retainers as soon as I use a summoning bell", ref config.ScanAtBell);
+        using (ImRaii.ItemWidth(220 * ImGuiHelpers.GlobalScale))
+            changed |= ImGui.InputInt("Smallest listing worth selling (gil, price x quantity)", ref config.MinListingTotal, 100, 1000);
         changed |= ImGui.Checkbox("Include the armoury chest", ref config.IncludeArmoury);
         ImGui.TextDisabled("After changing the days of sales, press Refresh prices.");
 
@@ -944,6 +989,7 @@ public sealed class MainWindow : Window
         p.MaxPercent = Math.Clamp(p.MaxPercent, 100, 1000);
         p.MaxWaitDays = Math.Clamp(p.MaxWaitDays, 1, 60);
         config.CacheMinutes = Math.Clamp(config.CacheMinutes, 10, 1440);
+        config.MinListingTotal = Math.Clamp(config.MinListingTotal, 0, 100_000_000);
         config.Save();
     }
 

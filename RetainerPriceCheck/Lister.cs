@@ -26,9 +26,9 @@ public interface ISellDesk
 
 /// <summary>
 /// Lists approved items at approved prices on the open retainer. The price is read back before
-/// confirming and the finished listing is checked after. Any mismatch stops everything.
+/// confirming and the finished listing is checked after. Listings worth less than minTotal are skipped. Any mismatch stops everything.
 /// </summary>
-public sealed class Lister(ISellDesk desk, IReadOnlyDictionary<(uint ItemId, bool Hq), long> prices, int maxQuantity)
+public sealed class Lister(ISellDesk desk, IReadOnlyDictionary<(uint ItemId, bool Hq), long> prices, int maxQuantity, long minTotal = 0)
 {
     public const long MaxPrice = 999_999_999;
 
@@ -153,7 +153,8 @@ public sealed class Lister(ISellDesk desk, IReadOnlyDictionary<(uint ItemId, boo
             return false;
 
         var best = desk.Stacks()
-            .Where(s => !refused.Contains(s) && prices.TryGetValue((s.ItemId, s.Hq), out var p) && p is > 0 and <= MaxPrice)
+            .Where(s => !refused.Contains(s) && prices.TryGetValue((s.ItemId, s.Hq), out var p) && p is > 0 and <= MaxPrice
+                && p * Math.Min(s.Quantity, maxQuantity) >= minTotal)
             .OrderByDescending(s => prices[(s.ItemId, s.Hq)] * Math.Min(s.Quantity, maxQuantity))
             .Cast<Stack?>()
             .FirstOrDefault();
