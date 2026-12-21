@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -35,10 +36,14 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
     public bool PromptIsFor(Stack stack)
     {
         var shown = SalePrompt.Text;
-        var name = Plugin.DataManager.GetExcelSheet<Item>().TryGetRow(stack.ItemId, out var item) ? item.Name.ExtractText().Trim() : "";
+        // The question can use the item's name, its singular form or its plural form ("2 Sigmascape datalogs").
+        string[] names = Plugin.DataManager.GetExcelSheet<Item>().TryGetRow(stack.ItemId, out var item)
+            ? [item.Name.ExtractText().Trim(), item.Singular.ExtractText().Trim(), item.Plural.ExtractText().Trim()]
+            : [];
+        var name = names.Length > 0 ? names[0] : "";
         discardText ??= FixedText(Plugin.DataManager.GetExcelSheet<Addon>().GetRow(DiscardQuestion));
         var ok = name.Length > 0 && discardText.Length > 0
-            && shown.Contains(name, StringComparison.OrdinalIgnoreCase)
+            && names.Any(n => n.Length > 0 && shown.Contains(n, StringComparison.OrdinalIgnoreCase))
             && shown.Contains(discardText, StringComparison.OrdinalIgnoreCase);
         Plugin.Log.Information("Discard: question \"{Shown}\" for {Name}: {Ok}", shown, name, ok ? "matches" : "doesn't match");
         return ok;
