@@ -33,6 +33,18 @@ public static unsafe class SalePrompt
         }
     }
 
+    /// <summary>The question's text as shown, or empty if none is open.</summary>
+    public static string Text
+    {
+        get
+        {
+            var window = Window();
+            return window == null || window->PromptText == null
+                ? ""
+                : window->PromptText->NodeText.AsReadOnlySeStringSpan().ExtractText().Replace("\n", " ").Trim();
+        }
+    }
+
     public static void Answer(bool yes)
     {
         var window = Window();

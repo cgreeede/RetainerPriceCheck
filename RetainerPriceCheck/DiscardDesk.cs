@@ -1,13 +1,19 @@
+using System;
+using System.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
+using Lumina.Text.ReadOnly;
 
 namespace RetainerPriceCheck;
 
 /// <summary>Drives the game's own discard question.</summary>
 public sealed unsafe class DiscardDesk : IDiscardDesk
 {
-    private const int DiscardDialog = 1;
+    // "Discard [item]?" in the game's Addon text sheet.
+    private const uint DiscardQuestion = 110;
+
+    private static string? discardText;
 
     public Stack? Look(Stack stack) => Slots.Look(stack.Container, stack.Slot);
 
@@ -22,16 +28,36 @@ public sealed unsafe class DiscardDesk : IDiscardDesk
 
     public bool PromptOpen => SalePrompt.IsOpen;
 
+    /// <summary>
+    /// The open question is the game's "Discard ...?" and names this item. Matched on the text the player
+    /// sees, since the copy of the item the game keeps for the question isn't reliably readable.
+    /// </summary>
     public bool PromptIsFor(Stack stack)
     {
-        var agent = AgentInventoryContext.Instance();
-        if (agent != null)
-            Plugin.Log.Information("Discard: question shown for item {Item} x{Quantity}, dialog {Dialog}",
-                agent->DiscardDummyItem.GetBaseItemId(), agent->DiscardDummyItem.GetQuantity(), agent->DialogType);
-        return agent != null && agent->DialogType == DiscardDialog
-            && agent->DiscardDummyItem.GetBaseItemId() == stack.ItemId
-            && agent->DiscardDummyItem.IsHighQuality() == stack.Hq
-            && (int)agent->DiscardDummyItem.GetQuantity() == stack.Quantity;
+        var shown = SalePrompt.Text;
+        var name = Plugin.DataManager.GetExcelSheet<Item>().TryGetRow(stack.ItemId, out var item) ? item.Name.ExtractText().Trim() : "";
+        discardText ??= FixedText(Plugin.DataManager.GetExcelSheet<Addon>().GetRow(DiscardQuestion));
+        var ok = name.Length > 0 && discardText.Length > 0
+            && shown.Contains(name, StringComparison.OrdinalIgnoreCase)
+            && shown.Contains(discardText, StringComparison.OrdinalIgnoreCase);
+        Plugin.Log.Information("Discard: question \"{Shown}\" for {Name}: {Ok}", shown, name, ok ? "matches" : "doesn't match");
+        return ok;
+    }
+
+    /// <summary>The longest fixed piece of the question, such as "Discard" or "wirklich wegwerfen?".</summary>
+    private static string FixedText(Addon row)
+    {
+        var longest = "";
+        foreach (var payload in row.Text)
+        {
+            if (payload.Type != ReadOnlySePayloadType.Text)
+                continue;
+            var text = Encoding.UTF8.GetString(payload.Body.Span).Trim(' ', '?', '？', '。');
+            if (text.Length > longest.Length)
+                longest = text;
+        }
+
+        return longest;
     }
 
     public void Answer(bool yes) => SalePrompt.Answer(yes);
