@@ -8,7 +8,8 @@ using Lumina.Excel.Sheets;
 namespace RetainerPriceCheck;
 
 /// <summary>Drives the game's own "Put Up for Sale" window.</summary>
-public sealed unsafe class SellDesk(InventoryType[] source) : ISellDesk
+/// <param name="allow">Limits which stacks may be listed, or null for all.</param>
+public sealed unsafe class SellDesk(InventoryType[] source, System.Func<Stack, bool>? allow = null) : ISellDesk
 {
     private const ulong PutUpForSale = 2;
     private const int MaxListings = 20;
@@ -63,7 +64,9 @@ public sealed unsafe class SellDesk(InventoryType[] source) : ISellDesk
                     || !InventoryScanner.IsMarketable(slot, item))
                     continue;
 
-                result.Add(new Stack((uint)type, i, item.RowId, slot->IsHighQuality(), (int)slot->GetQuantity()));
+                var stack = new Stack((uint)type, i, item.RowId, slot->IsHighQuality(), (int)slot->GetQuantity());
+                if (allow is null || allow(stack))
+                    result.Add(stack);
             }
         }
 

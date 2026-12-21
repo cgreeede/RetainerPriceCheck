@@ -41,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private bool atBell;
     private HashSet<string> myRetainers = [];
     private Condenser? condenser;
+    private Relister? relister;
     private Discarder? discarder;
     private bool discardReported;
 
@@ -92,6 +93,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Withdraw()
     {
         condenser = null;
+        relister = null;
         discarder = null;
         var wanted = Config.Withdraw;
         HashSet<ulong>? visit = null;
@@ -106,12 +108,14 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Start(new WithdrawJob(new StackMover(new WithdrawDesk(wanted, Config.KeepFreeSlots, SuggestFor))), visit);
     }
 
-    public bool Working => Bell.Running || condenser is { Result: null } || discarder is { Finished: false, Fault: null };
+    public bool Working => Bell.Running || condenser is { Result: null } || relister is { Result: null } || discarder is { Finished: false, Fault: null };
     public bool CanStart => !Working && Bell.CanStart;
 
     /// <summary>What to show about the current or last job.</summary>
     public string? Status => discarder is { } d
         ? d.Finished || d.Fault is not null ? d.Report() : $"Discarding {d.Discarded + d.Skipped + 1} of {d.Count}..."
+        : relister is { } r
+        ? r.Result ?? $"{r.Doing} {Bell.Status}"
         : condenser switch
     {
         { Result: { } result } => result,
@@ -122,6 +126,7 @@ public sealed class Plugin : IDalamudPlugin
     public void ScanAll()
     {
         condenser = null;
+        relister = null;
         discarder = null;
         Bell.Start(new ScanJob(Scanner));
     }
@@ -137,6 +142,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Cancel()
     {
         condenser?.Cancel();
+        relister?.Cancel();
         discarder?.Cancel();
         Bell.Cancel();
     }
@@ -145,8 +151,18 @@ public sealed class Plugin : IDalamudPlugin
     public void ListForSale(IReadOnlyDictionary<(uint ItemId, bool Hq), long> prices)
     {
         condenser = null;
+        relister = null;
         discarder = null;
         var fromBags = Config.ListFromBags;
+        if (!fromBags)
+        {
+            // From retainers, extras on full sell lists get carried to retainers with room.
+            if (CanStart)
+                relister = new Relister(new ListSteps(Bell, Scanner, PlayerState.ContentId, prices,
+                    Config.MaxListingQuantity, Config.MinListingTotal), DateTime.UtcNow);
+            return;
+        }
+
         var holders = ToSell.Where(r => prices.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
         var visit = Scanner.Snapshots(PlayerState.ContentId)
             .Where(s => (s.Value.Listed?.Count ?? 0) < 20 && (fromBags || holders.Contains(s.Value.Name)))
@@ -182,6 +198,7 @@ public sealed class Plugin : IDalamudPlugin
         if (DiscardBlocked() is not null || approved.Count == 0)
             return;
         condenser = null;
+        relister = null;
         discarder = new Discarder(new DiscardDesk(), approved);
         discardReported = false;
         Log.Information("Discard: starting with {Count} stacks", approved.Count);
@@ -191,6 +208,7 @@ public sealed class Plugin : IDalamudPlugin
     public void SellToNpc(IReadOnlyDictionary<(uint ItemId, bool Hq), long> approved)
     {
         condenser = null;
+        relister = null;
         discarder = null;
         var snapshots = Scanner.Snapshots(PlayerState.ContentId);
         var holders = ToSell.Where(r => approved.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
@@ -214,6 +232,7 @@ public sealed class Plugin : IDalamudPlugin
     public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice, int Quantity), long> targets)
     {
         condenser = null;
+        relister = null;
         discarder = null;
         var holders = Listed.Where(r => targets.ContainsKey((r.ItemId, r.Hq, r.MyPrice, r.Quantity))).Select(r => r.Location).ToHashSet();
         var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => holders.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
@@ -236,6 +255,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Bell.Tick();
         condenser?.Tick(DateTime.UtcNow);
+        relister?.Tick(DateTime.UtcNow);
         if (discarder is { } d)
         {
             d.Tick(DateTime.UtcNow);

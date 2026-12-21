@@ -43,7 +43,9 @@ listed on the market and crystals are left alone.
    **Show uncertain prices**.
 4. With the retainer list open at a bell, press **List ticked items**, check the total, and confirm.
 
-It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. Listings worth less than
+It lists at exactly the prices shown, most valuable first, up to 20 listings per retainer. When listing from each
+retainer's own items and one's sell list fills up, the rest of their ticked items are carried in your bags to
+retainers with free slots and listed there. The tab also shows each item's advice, Sell or Hold. Listings worth less than
 1,000 gil in total (price times quantity) are skipped; change that under Settings. It reads the price back
 before confirming and checks the listing afterwards, and stops at the first mismatch.
 

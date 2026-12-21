@@ -542,7 +542,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private sealed record Offer(uint ItemId, bool Hq, string Name, int Quantity, long Price, double PerDay, string Reason, string Where);
+    private sealed record Offer(uint ItemId, bool Hq, string Name, int Quantity, long Price, double PerDay, string Reason, string Where, Row First);
 
     private void DrawListing()
     {
@@ -559,6 +559,9 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if (ImGui.RadioButton("From each retainer's own items", !config.ListFromBags))
                 SetSource(false);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("If a retainer's sell list fills up, the rest of their ticked items are carried in your bags "
+                    + "to retainers with free slots and listed there.");
         }
 
         ImGui.SetNextItemWidth(150 * scale);
@@ -576,13 +579,13 @@ public sealed class MainWindow : Window
         var now = DateTimeOffset.UtcNow;
         var offers = plugin.ToSell
             .Where(r => r.ItemId >= 20 && r.Location == Plugin.BagsName == config.ListFromBags)
-            .Where(r => r is { Suggestion: { Advice: Advice.Sell, Price: > 0 and <= Lister.MaxPrice } s, Market: { } m }
-                && (showUncertain || Pricing.IsReliable(s, m, now)))
+            .Where(r => r is { Suggestion: { Advice: Advice.Sell or Advice.Wait, Price: > 0 and <= Lister.MaxPrice } s, Market: { } m }
+                && (showUncertain || Pricing.IsReliable(s with { Advice = Advice.Sell }, m, now)))
             .Where(r => r.Suggestion!.Price * Math.Min(r.Quantity, config.MaxListingQuantity) >= config.MinListingTotal)
             .GroupBy(r => (r.ItemId, r.Hq))
             .Select(g => new Offer(g.Key.ItemId, g.Key.Hq, g.First().Name, g.Sum(r => r.Quantity),
                 g.First().Suggestion!.Price, g.First().Suggestion!.UnitsPerDay, g.First().Suggestion!.Reason,
-                string.Join(", ", g.Select(r => r.Location).Distinct())))
+                string.Join(", ", g.Select(r => r.Location).Distinct()), g.First()))
             .OrderByDescending(o => o.Price * o.Quantity)
             .ToList();
         var chosen = offers.Where(o => ticked.Contains((o.ItemId, o.Hq))).ToList();
@@ -636,7 +639,7 @@ public sealed class MainWindow : Window
             }
         }
 
-        using var table = ImRaii.Table("offers", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV
+        using var table = ImRaii.Table("offers", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV
             | ImGuiTableFlags.Sortable | ImGuiTableFlags.SortTristate | ImGuiTableFlags.Resizable);
         if (!table.Success)
             return;
@@ -649,6 +652,7 @@ public sealed class MainWindow : Window
         ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.DefaultSort
             | ImGuiTableColumnFlags.PreferSortDescending, 100 * scale, 4);
         ImGui.TableSetupColumn("Sold/day", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 70 * scale, 5);
+        ImGui.TableSetupColumn("Advice", ImGuiTableColumnFlags.WidthFixed, 115 * scale, 6);
         ImGui.TableHeadersRow();
 
         var specs = ImGui.TableGetSortSpecs();
@@ -662,6 +666,7 @@ public sealed class MainWindow : Window
                 3 => o => o.Price,
                 4 => o => o.Price * o.Quantity,
                 5 => o => o.PerDay,
+                6 => o => Describe(o.First, false).Item1,
                 _ => o => o.Name,
             };
             offers = (descending ? offers.OrderByDescending(key) : offers.OrderBy(key)).ThenBy(o => o.Name).ThenBy(o => o.Hq).ToList();
@@ -688,6 +693,9 @@ public sealed class MainWindow : Window
             Cell(Gil(offer.Price));
             Cell(Gil(offer.Price * offer.Quantity));
             Cell(offer.PerDay.ToString("0.#"));
+            ImGui.TableNextColumn();
+            var (advice, adviceColor) = Describe(offer.First, false);
+            ImGui.TextColored(adviceColor, advice);
         }
 
         void SetSource(bool bags)
