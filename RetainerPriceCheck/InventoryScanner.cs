@@ -14,7 +14,7 @@ public sealed unsafe class InventoryScanner(Configuration config)
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
     ];
 
-    private static readonly InventoryType[] Armoury =
+    public static readonly InventoryType[] Armoury =
     [
         InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
         InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar,

@@ -16,6 +16,9 @@ public interface ICondenseSteps
     /// <summary>Stacks picked up that are still in the bags.</summary>
     int InBags { get; }
 
+    /// <summary>Items that joined stacks you already carried, so they can't be told apart from yours.</summary>
+    int Merged => 0;
+
     /// <summary>Returns false if no retainer has anything to collect.</summary>
     bool StartCollect();
     StackMover Collected { get; }
@@ -125,5 +128,7 @@ public sealed class Condenser(ICondenseSteps steps, DateTime start)
         Result = $"{message} Moved {Moved} stacks.";
         if (steps.InBags > 0)
             Result += $" {steps.InBags} are still in your bags.";
+        if (steps.Merged > 0)
+            Result += $" {steps.Merged} items joined stacks you were already carrying, so they stayed with you.";
     }
 }

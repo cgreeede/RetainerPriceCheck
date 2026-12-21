@@ -28,7 +28,7 @@ Don't run the scan while another plugin, such as AutoRetainer, is working throug
 ## Withdraw items from retainers
 
 1. Scan your retainers first, so there are prices to sort by.
-2. In the **Withdraw** tab, tick what you want: sell to NPC, sell on the market, hold, no price found, or items that
+2. Under **Actions > Withdraw**, tick what you want: sell to NPC, sell on the market, hold, no price found, or items that
    can't go on the market.
 3. With the retainer list open at a bell, press **Withdraw from all retainers**.
 
@@ -38,7 +38,7 @@ listed on the market and crystals are left alone.
 ## List items for sale
 
 1. Scan your retainers first.
-2. In the **List for sale** tab, choose whether to list from your bags or from each retainer's own items.
+2. Under **Actions > List for sale**, choose whether to list from your bags or from each retainer's own items.
 3. Tick the items you want. Only items with steady sales and recent market data are shown unless you turn on
    **Show uncertain prices**.
 4. With the retainer list open at a bell, press **List ticked items**, check the total, and confirm.
@@ -50,7 +50,7 @@ before confirming and checks the listing afterwards, and stops at the first mism
 ## Sell items to an NPC
 
 1. Scan your retainers first.
-2. In the **Sell to NPC** tab, tick which advice to include, such as **Sell to NPC** and **Sell (few sales)**, and
+2. Under **Actions > Sell to NPC**, tick which advice to include, such as **Sell to NPC** and **Sell (few sales)**, and
    whether to sell from your retainers, your bags, or both.
 3. Check the list and untick anything you want to keep. Items the market would pay much more for start unticked.
 4. With the retainer list open at a bell, press **Sell ticked items to NPC** and confirm.
@@ -61,7 +61,7 @@ is skipped.
 ## Update prices of listed items
 
 1. Scan your retainers so the plugin knows your current listings.
-2. The **Update prices** tab shows each price that should change, old and new. Untick any you want to leave.
+2. **Actions > Update prices** shows each price that should change, old and new. Untick any you want to leave.
    Cuts of more than half start unticked. Raising prices is off unless you turn it on.
 3. With the retainer list open at a bell, press **Update ticked prices** and confirm.
 
@@ -74,12 +74,19 @@ at the first mismatch. Items marked "Hold for now" or "Sell to NPC" are left alo
 ## Empty retainers you might stop paying for
 
 1. Scan your retainers.
-2. In the **Condense** tab, tick the retainers to empty. The tab shows whether everything fits on the others.
+2. Under **Actions > Condense**, tick the retainers to empty. The tab shows whether everything fits on the others.
 3. With the retainer list open at a bell, press **Move everything over**. It carries items over in your bags, in as
    many trips as needed, and leaves what you were already carrying alone.
 4. Take market listings, crystals, gil and worn gear off by hand. The tab lists what is left on each retainer.
 
-Don't sort your bags while it runs. It tells its items from yours by bag slot.
+Don't sort your bags while it runs. It tells its items from yours by slot. Withdrawn gear that lands in the armoury
+chest is carried over too. Items that join a stack you were already carrying stay with you, and it tells you how many.
+
+## Discard worthless items
+
+Under **Actions > Discard**: items in your bags and armoury chest that can't go on the market and that an NPC won't
+buy. Nothing starts ticked. Each discard goes through the game's own question, and it stops if that question names a
+different item. Discarded items are gone for good.
 
 ## Automatic checks
 

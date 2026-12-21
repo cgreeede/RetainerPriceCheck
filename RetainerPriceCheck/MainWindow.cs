@@ -24,6 +24,13 @@ public sealed class MainWindow : Window
     private Dictionary<(uint ItemId, bool Hq), long> toConfirm = [];
     private string confirmText = "";
 
+    private static readonly string[] ActionNames =
+        ["List for sale", "Update prices", "Sell to NPC", "Withdraw", "Condense", "Discard"];
+
+    private int action;
+    private readonly HashSet<Stack> discardTicked = [];
+    private List<Stack> discardToConfirm = [];
+
     // NPC sales start ticked unless the market looks much better. This holds the ones you flipped.
     private readonly HashSet<(uint ItemId, bool Hq)> npcFlipped = [];
     private Dictionary<(uint ItemId, bool Hq), long> npcToConfirm = [];
@@ -79,34 +86,10 @@ public sealed class MainWindow : Window
                 DrawTable("listed", plugin.Listed, true);
         }
 
-        using (var tab = ImRaii.TabItem("Withdraw"))
+        using (var tab = ImRaii.TabItem("Actions"))
         {
             if (tab.Success)
-                DrawWithdraw();
-        }
-
-        using (var tab = ImRaii.TabItem("Sell to NPC"))
-        {
-            if (tab.Success)
-                DrawNpc();
-        }
-
-        using (var tab = ImRaii.TabItem("List for sale"))
-        {
-            if (tab.Success)
-                DrawListing();
-        }
-
-        using (var tab = ImRaii.TabItem("Update prices"))
-        {
-            if (tab.Success)
-                DrawReprice();
-        }
-
-        using (var tab = ImRaii.TabItem("Condense"))
-        {
-            if (tab.Success)
-                DrawCondense();
+                DrawActions();
         }
 
         using (var tab = ImRaii.TabItem("Retainers"))
@@ -354,6 +337,139 @@ public sealed class MainWindow : Window
             _ => r => r.Name,
         };
         return (descending ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(r => r.Name).ToList();
+    }
+
+    private void DrawActions()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        using (var list = ImRaii.Child("actionlist", new Vector2(130 * scale, 0), true))
+        {
+            if (list.Success)
+            {
+                for (var i = 0; i < ActionNames.Length; i++)
+                {
+                    if (ImGui.Selectable(ActionNames[i], action == i))
+                        action = i;
+                }
+            }
+        }
+
+        ImGui.SameLine();
+        using var body = ImRaii.Child("actionbody", Vector2.Zero, false);
+        if (!body.Success)
+            return;
+
+        switch (action)
+        {
+            case 0: DrawListing(); break;
+            case 1: DrawReprice(); break;
+            case 2: DrawNpc(); break;
+            case 3: DrawWithdraw(); break;
+            case 4: DrawCondense(); break;
+            default: DrawDiscard(); break;
+        }
+    }
+
+    private unsafe void DrawDiscard()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.TextWrapped("Throws away items in your bags and armoury chest that can't go on the market and that an NPC won't buy. "
+            + "Nothing starts ticked, so only what you tick is discarded. To clear such items off your retainers, withdraw them first "
+            + "(Withdraw, \"Can't go on the market\").");
+        ImGui.TextColored(ImGuiColors.DalamudYellow, "Discarded items are gone for good.");
+
+        var sheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>();
+        var candidates = new List<(Stack Stack, string Name, string Where, bool Gear)>();
+        foreach (var stack in Slots.Read(CondenseSteps.Carried))
+        {
+            if (sheet.TryGetRow(stack.ItemId, out var item) && DiscardDesk.IsWorthless(Slots.Get(stack), item))
+                candidates.Add((stack, item.Name.ToString(), InventoryScanner.Bags.Contains((FFXIVClientStructs.FFXIV.Client.Game.InventoryType)stack.Container)
+                    ? "Bags" : "Armoury", item.EquipSlotCategory.RowId != 0));
+        }
+
+        candidates = candidates.OrderBy(c => c.Gear).ThenBy(c => c.Name).ToList();
+        discardTicked.IntersectWith(candidates.Select(c => c.Stack));
+
+        if (ImGui.Button("Tick all except gear"))
+            discardTicked.UnionWith(candidates.Where(c => !c.Gear).Select(c => c.Stack));
+        ImGui.SameLine();
+        if (ImGui.Button("Untick all"))
+            discardTicked.Clear();
+        ImGui.SameLine();
+
+        var problem = plugin.Working ? "Already busy."
+            : candidates.Count == 0 ? "Nothing to discard."
+            : discardTicked.Count == 0 ? "Tick at least one item."
+            : null;
+
+        using (ImRaii.Disabled(problem is not null))
+        {
+            if (ImGui.Button("Discard ticked items..."))
+            {
+                discardToConfirm = candidates.Select(c => c.Stack).Where(discardTicked.Contains).ToList();
+                confirmText = $"Discard {discardToConfirm.Count} stacks ({discardToConfirm.Sum(s => s.Quantity):N0} items)?";
+                ImGui.OpenPopup("confirmdiscard");
+            }
+        }
+
+        if (problem is not null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(problem);
+        }
+
+        using (var popup = ImRaii.Popup("confirmdiscard"))
+        {
+            if (popup.Success)
+            {
+                ImGui.Text(confirmText);
+                ImGui.TextColored(ImGuiColors.DalamudRed, "This can't be undone.");
+                if (ImGui.Button("Discard them"))
+                {
+                    plugin.Discard(discardToConfirm);
+                    discardTicked.Clear();
+                    ImGui.CloseCurrentPopup();
+                }
+
+                ImGui.SameLine();
+                if (ImGui.Button("Cancel"))
+                    ImGui.CloseCurrentPopup();
+            }
+        }
+
+        using var table = ImRaii.Table("discard", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV);
+        if (!table.Success)
+            return;
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthFixed, 70 * scale);
+        ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 45 * scale);
+        ImGui.TableSetupColumn("Note", ImGuiTableColumnFlags.WidthFixed, 160 * scale);
+        ImGui.TableHeadersRow();
+
+        foreach (var c in candidates)
+        {
+            var on = discardTicked.Contains(c.Stack);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            using (ImRaii.Disabled(plugin.Working))
+            {
+                if (ImGui.Checkbox($"{c.Name}{(c.Stack.Hq ? " (HQ)" : "")}###{c.Stack}", ref on))
+                {
+                    if (on)
+                        discardTicked.Add(c.Stack);
+                    else
+                        discardTicked.Remove(c.Stack);
+                }
+            }
+
+            Cell(c.Where);
+            Cell(c.Stack.Quantity.ToString("N0"));
+            ImGui.TableNextColumn();
+            if (c.Gear)
+                ImGui.TextColored(ImGuiColors.DalamudOrange, "Gear: check glamour first");
+        }
     }
 
     private void DrawWithdraw()

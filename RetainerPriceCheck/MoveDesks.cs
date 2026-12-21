@@ -42,16 +42,16 @@ public sealed unsafe class WithdrawDesk(Category wanted, int keepFree, Func<uint
 }
 
 /// <summary>
-/// Bags to retainer, using the same action as "Entrust to Retainer". Only touches bag slots that
+/// Bags or armoury to retainer, using the same action as "Entrust to Retainer". Only touches slots that
 /// were empty at the start, so it can't store anything you were already carrying.
 /// </summary>
-public sealed class StoreDesk(IReadOnlySet<(uint, int)> alreadyUsed) : IMoveDesk
+public sealed class StoreDesk(InventoryType[] source, IReadOnlySet<(uint, int)> alreadyUsed) : IMoveDesk
 {
     public bool HasRoom => Slots.HasEmpty(InventoryScanner.RetainerPages);
 
     public Stack? Next(IReadOnlySet<Stack> except)
     {
-        foreach (var stack in Slots.Read(InventoryScanner.Bags))
+        foreach (var stack in Slots.Read(source))
         {
             if (!alreadyUsed.Contains((stack.Container, stack.Slot)) && !except.Contains(stack))
                 return stack;
