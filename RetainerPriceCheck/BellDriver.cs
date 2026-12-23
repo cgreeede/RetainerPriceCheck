@@ -16,7 +16,7 @@ namespace RetainerPriceCheck;
 /// <summary>
 /// Visits retainers at a summoning bell and runs a job at each one. Menu entries are matched by the game's own text, so it can't pick a different one.
 /// </summary>
-public sealed unsafe class BellDriver
+public sealed unsafe class BellDriver : IChainBell
 {
     // Row of the game's Addon text sheet.
     private const uint QuitText = 2383;
@@ -33,6 +33,8 @@ public sealed unsafe class BellDriver
 
     /// <summary>The last job ran to its end without a problem.</summary>
     public bool LastOk { get; private set; }
+
+    bool IChainBell.Ready => CanStart;
 
     public bool CanStart => !Running && Plugin.Condition[ConditionFlag.OccupiedSummoningBell]
         && InventoryScanner.IsOpen("RetainerList");

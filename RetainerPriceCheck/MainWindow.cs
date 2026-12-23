@@ -856,6 +856,12 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if (ImGui.Checkbox($"Take listings under {min:N0} gil off the market", ref config.RemoveSmallListings))
                 config.Save();
+            ImGui.SameLine();
+            if (ImGui.Checkbox("Sell listings marked \"Sell to NPC\" to an NPC", ref config.VendorListed))
+                config.Save();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Takes them off the market, then that retainer sells them to an NPC. Other stacks of the same "
+                    + "item in that retainer's inventory are sold too. Sales can't be undone once the retainer leaves.");
         }
 
         ImGui.SameLine();
@@ -869,14 +875,15 @@ public sealed class MainWindow : Window
             .GroupBy(c => (c.Row.ItemId, c.Row.Hq, c.Row.MyPrice, c.Row.Quantity))
             .Select(g => (g.Key, First: g.First().Row, New: g.First().New!.Value, Count: g.Count(),
                 Where: string.Join(", ", g.Select(c => c.Row.Location).Distinct())))
-            .OrderBy(c => c.New == 0 ? 0 : 1).ThenBy(c => c.First.Name)
+            .OrderBy(c => c.New <= 0 ? c.New : 1).ThenBy(c => c.First.Name)
             .ToList();
 
         bool IsOn((uint, bool, long OldPrice, int) key, long price)
-            => (price == 0 || price * 2 >= key.OldPrice) != flipped.Contains(key);
+            => (price <= 0 || price * 2 >= key.OldPrice) != flipped.Contains(key);
         var chosen = changes.Where(c => IsOn(c.Key, c.New)).ToList();
         var removing = chosen.Where(c => c.New == 0).Sum(c => c.Count);
-        var repricing = chosen.Where(c => c.New != 0).Sum(c => c.Count);
+        var vendoring = chosen.Where(c => c.New == Plugin.SellToVendor).Sum(c => c.Count);
+        var repricing = chosen.Where(c => c.New > 0).Sum(c => c.Count);
 
         var problem = plugin.Listed.Count == 0 ? "Scan your retainers first."
             : plugin.Working ? "Already working through your retainers."
@@ -897,6 +904,8 @@ public sealed class MainWindow : Window
                     parts.Add($"change the price of {repricing} listings");
                 if (removing > 0)
                     parts.Add($"take {removing} listings off the market");
+                if (vendoring > 0)
+                    parts.Add($"sell {vendoring} listings to an NPC");
                 var sentence = string.Join(" and ", parts);
                 confirmText = $"{char.ToUpper(sentence[0])}{sentence[1..]}?";
                 ImGui.OpenPopup("confirmprices");
@@ -914,6 +923,8 @@ public sealed class MainWindow : Window
             if (popup.Success)
             {
                 ImGui.Text(confirmText);
+                if (changesToConfirm.ContainsValue(Plugin.SellToVendor))
+                    ImGui.TextColored(ImGuiColors.DalamudYellow, "NPC sales can't be undone once the retainer leaves.");
                 if (ImGui.Button("Apply"))
                 {
                     plugin.UpdatePrices(changesToConfirm);
@@ -955,9 +966,9 @@ public sealed class MainWindow : Window
             Cell(change.Key.Quantity.ToString("N0"));
             Cell(Gil(change.Key.MyPrice));
             ImGui.TableNextColumn();
-            if (change.New == 0)
+            if (change.New <= 0)
             {
-                ImGui.TextColored(ImGuiColors.DalamudOrange, "Take off");
+                ImGui.TextColored(ImGuiColors.DalamudOrange, change.New == 0 ? "Take off" : "Sell to NPC");
                 ImGui.TableNextColumn();
                 ImGui.TextDisabled("-");
                 continue;
@@ -970,9 +981,12 @@ public sealed class MainWindow : Window
                 $"{percent:+0;-0;0}%");
         }
 
-        // 0 means take it off the market; null leaves it alone.
+        // 0 means take it off the market, SellToVendor also sells it to an NPC, and null leaves it alone.
         long? Target(Row r)
         {
+            if (config.VendorListed && r.Suggestion is { Advice: Advice.Vendor } && Plugin.NpcPrice(r.ItemId, r.Hq) > 0)
+                return Plugin.SellToVendor;
+
             var remove = config.RemoveSmallListings ? 0L : (long?)null;
             if (r.MyPrice * r.Quantity < min)
                 return remove;

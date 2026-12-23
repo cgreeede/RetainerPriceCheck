@@ -42,6 +42,7 @@ public sealed class Plugin : IDalamudPlugin
     private HashSet<string> myRetainers = [];
     private Condenser? condenser;
     private Relister? relister;
+    private JobChain? chain;
     private Discarder? discarder;
     private bool discardReported;
 
@@ -94,6 +95,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         condenser = null;
         relister = null;
+        chain = null;
         discarder = null;
         var wanted = Config.Withdraw;
         HashSet<ulong>? visit = null;
@@ -108,12 +110,14 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Start(new WithdrawJob(new StackMover(new WithdrawDesk(wanted, Config.KeepFreeSlots, SuggestFor))), visit);
     }
 
-    public bool Working => Bell.Running || condenser is { Result: null } || relister is { Result: null } || discarder is { Finished: false, Fault: null };
+    public bool Working => Bell.Running || condenser is { Result: null } || relister is { Result: null } || chain is { Result: null } || discarder is { Finished: false, Fault: null };
     public bool CanStart => !Working && Bell.CanStart;
 
     /// <summary>What to show about the current or last job.</summary>
     public string? Status => discarder is { } d
         ? d.Finished || d.Fault is not null ? d.Report() : $"Discarding {d.Discarded + d.Skipped + 1} of {d.Count}..."
+        : chain is { } c
+        ? c.Result ?? Bell.Status
         : relister is { } r
         ? r.Result ?? $"{r.Doing} {Bell.Status}"
         : condenser switch
@@ -127,6 +131,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         condenser = null;
         relister = null;
+        chain = null;
         discarder = null;
         Bell.Start(new ScanJob(Scanner));
     }
@@ -143,6 +148,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         condenser?.Cancel();
         relister?.Cancel();
+        chain?.Cancel();
         discarder?.Cancel();
         Bell.Cancel();
     }
@@ -152,6 +158,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         condenser = null;
         relister = null;
+        chain = null;
         discarder = null;
         var fromBags = Config.ListFromBags;
         if (!fromBags)
@@ -199,6 +206,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         condenser = null;
         relister = null;
+        chain = null;
         discarder = new Discarder(new DiscardDesk(), approved);
         discardReported = false;
         Log.Information("Discard: starting with {Count} stacks", approved.Count);
@@ -209,6 +217,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         condenser = null;
         relister = null;
+        chain = null;
         discarder = null;
         var snapshots = Scanner.Snapshots(PlayerState.ContentId);
         var holders = ToSell.Where(r => approved.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
@@ -229,14 +238,37 @@ public sealed class Plugin : IDalamudPlugin
         => DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var item) ? VendorPrice(item, hq) : 0;
 
     /// <summary>Changes approved listings to exactly the approved prices.</summary>
+    /// <summary>A new price that means: take the listing off and have the retainer sell it to an NPC.</summary>
+    public const long SellToVendor = -1;
+
+    /// <param name="targets">New price per listing. 0 takes it off the market, <see cref="SellToVendor"/> also sells it to an NPC.</param>
     public void UpdatePrices(IReadOnlyDictionary<(uint ItemId, bool Hq, long OldPrice, int Quantity), long> targets)
     {
         condenser = null;
         relister = null;
+        chain = null;
         discarder = null;
         var holders = Listed.Where(r => targets.ContainsKey((r.ItemId, r.Hq, r.MyPrice, r.Quantity))).Select(r => r.Location).ToHashSet();
         var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => holders.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
-        Bell.Start(new RepriceJob(new Repricer(new RepriceDesk(), targets)), visit);
+        var vendor = targets.Where(t => t.Value == SellToVendor).Select(t => (t.Key.ItemId, t.Key.Hq)).Distinct()
+            .ToDictionary(k => k, k => NpcPrice(k.ItemId, k.Hq));
+        var repricer = new Repricer(new RepriceDesk(), targets.ToDictionary(t => t.Key, t => Math.Max(0, t.Value)));
+        if (vendor.Count == 0)
+        {
+            Bell.Start(new RepriceJob(repricer), visit);
+            return;
+        }
+
+        // Only retainers that held a listing to sell are visited for the NPC sale.
+        var sellers = Listed.Where(r => targets.TryGetValue((r.ItemId, r.Hq, r.MyPrice, r.Quantity), out var v) && v == SellToVendor)
+            .Select(r => r.Location).ToHashSet();
+        var sellVisit = Scanner.Snapshots(PlayerState.ContentId).Where(s => sellers.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+        var desk = new NpcDesk(InventoryScanner.RetainerPages, vendor);
+        chain = new JobChain(Bell,
+        [
+            () => Bell.Start(new RepriceJob(repricer), visit),
+            () => Bell.Start(new NpcJob(new StackMover(desk), desk, false), sellVisit),
+        ], DateTime.UtcNow);
     }
 
     /// <summary>Priced items on retainers. Crystals don't use bag slots and need a quantity, so they stay put.</summary>
@@ -256,6 +288,7 @@ public sealed class Plugin : IDalamudPlugin
         Bell.Tick();
         condenser?.Tick(DateTime.UtcNow);
         relister?.Tick(DateTime.UtcNow);
+        chain?.Tick(DateTime.UtcNow);
         if (discarder is { } d)
         {
             d.Tick(DateTime.UtcNow);

@@ -49,6 +49,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When updating prices, take listings worth less than the minimum off the market.</summary>
     public bool RemoveSmallListings = true;
 
+    /// <summary>When updating prices, take listings marked "Sell to NPC" off and sell them to an NPC.</summary>
+    public bool VendorListed = true;
+
     /// <summary>When updating prices, also raise ones that are too low.</summary>
     public bool RaisePrices;
 

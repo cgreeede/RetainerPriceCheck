@@ -3,7 +3,7 @@
     "Author": "cgreeede",
     "Name": "Retainer Price Check",
     "InternalName": "RetainerPriceCheck",
-    "AssemblyVersion": "1.9.0.0",
+    "AssemblyVersion": "1.10.0.0",
     "Punchline": "Suggests market board prices for everything you and your retainers can sell.",
     "Description": "Lists the sellable items in your bags and on your retainers, looks them up on Universalis for your home world, and suggests a price from recent sales and current listings. At a summoning bell it can also withdraw items from your retainers, list items you pick on the market board at the suggested price, update the prices of items already listed, sell items you pick to an NPC, and move everything from some retainers onto others.",
     "ApplicableVersion": "any",
@@ -18,10 +18,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797891778,
+    "LastUpdate": 1798028798,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/cgreeede/RetainerPriceCheck/main/plugins/RetainerPriceCheck.zip",
-    "Changelog": "List for sale moves extras off full retainers and lists them on ones with room, and shows Sell or Hold advice for each item."
+    "Changelog": "Update prices takes listings marked \"Sell to NPC\" off the market and has the retainer sell them to an NPC."
   }
 ]

@@ -71,7 +71,9 @@ Listings worth less than 1,000 gil in total, or that would drop under it, are ta
 to that retainer's inventory. Turn that off with **Take listings under 1,000 gil off the market**.
 
 It checks that the right listing opened, reads the new price back before confirming, and checks the result. It stops
-at the first mismatch. Items marked "Hold for now" or "Sell to NPC" are left alone.
+at the first mismatch. Items marked "Hold for now" are left alone. Listings marked "Sell to NPC" are taken off the market and that
+retainer sells them to an NPC; other stacks of the same item in that retainer's inventory are sold too. Turn that off
+with **Sell listings marked "Sell to NPC" to an NPC**.
 
 ## Empty retainers you might stop paying for
 
