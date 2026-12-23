@@ -1131,6 +1131,11 @@ public sealed class MainWindow : Window
         changed |= ImGui.Checkbox("Tell me in chat when I'm undercut", ref config.NotifyUndercut);
         changed |= ImGui.Checkbox("Open this window at the summoning bell", ref config.OpenAtBell);
         changed |= ImGui.Checkbox("Scan all retainers as soon as I use a summoning bell", ref config.ScanAtBell);
+        changed |= ImGui.Checkbox("At a summoning bell, sell listings marked \"Sell to NPC\" to an NPC by itself", ref config.AutoVendorListed);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("When the retainer list opens, listings marked \"Sell to NPC\" are taken off the market and that retainer "
+                + "sells them to an NPC. Other stacks of the same item in their inventory are sold too. Only uses market data "
+                + "checked in the last two hours. Sales can't be undone. Turn on the scan above too, so it works from fresh listings.");
         using (ImRaii.ItemWidth(220 * ImGuiHelpers.GlobalScale))
             changed |= ImGui.InputInt("Smallest listing worth selling (gil, price x quantity)", ref config.MinListingTotal, 100, 1000);
         changed |= ImGui.Checkbox("Include the armoury chest", ref config.IncludeArmoury);

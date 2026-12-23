@@ -43,6 +43,9 @@ public sealed class Plugin : IDalamudPlugin
     private Condenser? condenser;
     private Relister? relister;
     private JobChain? chain;
+    private bool announceChain;
+    private Repricer? autoRepricer;
+    private Dictionary<(uint ItemId, bool Hq), long> autoVendor = [];
     private Discarder? discarder;
     private bool discardReported;
 
@@ -289,6 +292,12 @@ public sealed class Plugin : IDalamudPlugin
         condenser?.Tick(DateTime.UtcNow);
         relister?.Tick(DateTime.UtcNow);
         chain?.Tick(DateTime.UtcNow);
+        if (announceChain && chain?.Result is { } chainResult)
+        {
+            announceChain = false;
+            if (chainResult != "Nothing needed doing.")
+                Chat.Print(chainResult, "Price Check");
+        }
         if (discarder is { } d)
         {
             d.Tick(DateTime.UtcNow);
@@ -329,8 +338,7 @@ public sealed class Plugin : IDalamudPlugin
             atBell = true;
             if (Config.OpenAtBell)
                 window.IsOpen = true;
-            if (Config.ScanAtBell)
-                ScanAll();
+            StartAtBell();
         }
 
         if (!window.IsOpen)
@@ -369,6 +377,71 @@ public sealed class Plugin : IDalamudPlugin
 
         if (undercut.Count > 5)
             Chat.Print($"{undercut.Count - 5} more listings were undercut. Type {Command} to see them.", "Price Check");
+    }
+
+    /// <summary>What runs by itself when the retainer list opens, as chosen in Settings.</summary>
+    private void StartAtBell()
+    {
+        if (Working)
+            return;
+
+        var steps = new List<Func<bool>>();
+        if (Config.ScanAtBell)
+            steps.Add(() => Bell.Start(new ScanJob(Scanner)));
+        if (Config.AutoVendorListed)
+        {
+            steps.Add(StartAutoVendorRemoval);
+            steps.Add(StartAutoVendorSale);
+        }
+
+        if (steps.Count == 0)
+            return;
+
+        condenser = null;
+        relister = null;
+        discarder = null;
+        chain = new JobChain(Bell, steps, DateTime.UtcNow);
+        announceChain = Config.AutoVendorListed;
+    }
+
+    /// <summary>Takes listings marked "Sell to NPC" off the market. Decided now, from the freshest scan.</summary>
+    private bool StartAutoVendorRemoval()
+    {
+        autoRepricer = null;
+        autoVendor = [];
+        Scanner.ScanBags();
+        BuildRows();
+
+        // Only on fresh market data, since nobody checks the list first.
+        var now = DateTimeOffset.UtcNow;
+        var picks = Listed.Where(r => r is { MyPrice: > 0, Suggestion.Advice: Advice.Vendor, Market: { } m }
+                && m.FetchedAt > now.AddHours(-2) && NpcPrice(r.ItemId, r.Hq) > 0)
+            .ToList();
+        if (picks.Count == 0)
+        {
+            Log.Information("Auto NPC sale: nothing listed is marked Sell to NPC");
+            return false;
+        }
+
+        var targets = picks.GroupBy(r => (r.ItemId, r.Hq, r.MyPrice, r.Quantity)).ToDictionary(g => g.Key, _ => 0L);
+        autoVendor = picks.Select(r => (r.ItemId, r.Hq)).Distinct().ToDictionary(k => k, k => NpcPrice(k.ItemId, k.Hq));
+        var names = picks.Select(r => r.Location).ToHashSet();
+        var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => names.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+        Log.Information("Auto NPC sale: taking {Count} listings off the market", targets.Count);
+        autoRepricer = new Repricer(new RepriceDesk(), targets);
+        return Bell.Start(new RepriceJob(autoRepricer), visit);
+    }
+
+    /// <summary>Sells what was just taken off, on the same retainers. Skipped if nothing came off.</summary>
+    private bool StartAutoVendorSale()
+    {
+        if (autoRepricer is not { Removed: > 0 } || autoVendor.Count == 0)
+            return false;
+
+        var names = Listed.Where(r => autoVendor.ContainsKey((r.ItemId, r.Hq))).Select(r => r.Location).ToHashSet();
+        var visit = Scanner.Snapshots(PlayerState.ContentId).Where(s => names.Contains(s.Value.Name)).Select(s => s.Key).ToHashSet();
+        var desk = new NpcDesk(InventoryScanner.RetainerPages, autoVendor);
+        return Bell.Start(new NpcJob(new StackMover(desk), desk, false), visit);
     }
 
     private void BuildRows()

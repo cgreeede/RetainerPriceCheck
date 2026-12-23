@@ -52,6 +52,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When updating prices, take listings marked "Sell to NPC" off and sell them to an NPC.</summary>
     public bool VendorListed = true;
 
+    /// <summary>At a summoning bell, do that by itself for listings marked "Sell to NPC".</summary>
+    public bool AutoVendorListed;
+
     /// <summary>When updating prices, also raise ones that are too low.</summary>
     public bool RaisePrices;
 

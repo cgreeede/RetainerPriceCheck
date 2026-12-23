@@ -75,6 +75,10 @@ at the first mismatch. Items marked "Hold for now" are left alone. Listings mark
 retainer sells them to an NPC; other stacks of the same item in that retainer's inventory are sold too. Turn that off
 with **Sell listings marked "Sell to NPC" to an NPC**.
 
+To have this happen by itself, turn on **At a summoning bell, sell listings marked "Sell to NPC" to an NPC by
+itself** under Settings. It runs when the retainer list opens, only on market data from the last two hours, and
+reports what it did in chat.
+
 ## Empty retainers you might stop paying for
 
 1. Scan your retainers.
